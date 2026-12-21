@@ -100,7 +100,7 @@
         <h1>Registar venda</h1>
         <div class="grid">
           <div class="box">
-            <input id="search" placeholder="Pesquisar no menu..." oninput="renderMenu()" style="width:100%">
+            <input id="search" placeholder="Pesquisar por marca, sabor ou prato..." oninput="renderMenu()" style="width:100%">
             <div id="menu" class="catalog"></div>
           </div>
           <div class="box">
@@ -165,11 +165,75 @@
       </section>
 
       <section id="stock" class="page">
-        <h1>Compras & Stock (Bebidas e Insumos)</h1>
-        <p class="muted" style="margin-top:-6px">Pratos preparados na hora não têm stock unitário. Registe aqui apenas <b>bebidas</b> e <b>insumos</b> (saco de batatas, óleo, maionese, caldos, etc.).</p>
+        <h1>Compras & Stock (Ficha Diária — Bebidas e Insumos)</h1>
+        <p class="muted" style="margin-top:-6px">Conferência: Stock final = Stock inicial + Entradas - Vendas/Saídas - Perdas. Pratos preparados não têm stock unitário.</p>
 
         <div class="box">
-          <h3 style="margin-top:0">1. Registar Compra / Movimento de Insumos</h3>
+          <h3 style="margin-top:0">1. Registar Compra / Movimento de Bebidas</h3>
+          <div class="row">
+            <label class="field">Bebida (marca / embalagem)<select id="sp" onchange="toggleNewDrink()"></select></label>
+            <label class="field">Tipo
+              <select id="sk">
+                <option value="compra">Entrada / Compra</option>
+                <option value="perda">Perda / Quebra</option>
+                <option value="acerto">Acerto positivo</option>
+              </select>
+            </label>
+            <label class="field">Quantidade<input id="sq" type="number" min="1"></label>
+            <label class="field">Custo total (MT)<input id="scost" type="number" placeholder="0"></label>
+            <label class="field">Pago por
+              <select id="ssource"><option value="cash">Caixa</option><option value="owner">Proprietário</option></select>
+            </label>
+            <label class="field">Observação<input id="sn"></label>
+            <button onclick="moveStock()">Registar bebida</button>
+          </div>
+
+          <div id="newDrinkBox" class="row hide" style="margin-top:10px;padding-top:10px;border-top:1px dashed #d1d5db">
+            <label class="field">Marca / Produto *<input id="ndName" placeholder="Ex: Coca-Cola / Sumo"></label>
+            <label class="field">Família
+              <select id="ndCat">
+                <option>Refresco</option>
+                <option>Água</option>
+                <option>Sumo</option>
+              </select>
+            </label>
+            <label class="field">Embalagem / Volume
+              <select id="ndPack">
+                <option>Garrafa de vidro</option>
+                <option>Garrafa plástica pequena</option>
+                <option>Lata</option>
+                <option>1,5 L</option>
+                <option>2 L</option>
+                <option>Pequena</option>
+                <option>Pequeno</option>
+                <option>Grande</option>
+                <option>1 L</option>
+              </select>
+            </label>
+            <label class="field">Preço de venda (MT) *<input id="ndPrice" type="number" min="1" placeholder="60"></label>
+          </div>
+          <p id="smsg" class="muted"></p>
+
+          <div class="row" style="margin-top:8px">
+            <label class="field">Filtrar ficha por família
+              <select id="drinkFilter" onchange="renderDrinkSheet()">
+                <option value="all">Todas (Refresco, Água, Sumo)</option>
+                <option value="Refresco">Refresco</option>
+                <option value="Água">Água</option>
+                <option value="Sumo">Sumo</option>
+              </select>
+            </label>
+          </div>
+          <div style="overflow-x:auto;margin-top:8px">
+            <table>
+              <thead><tr><th>Família</th><th>Produto</th><th>Embalagem / Volume</th><th>Stock actual</th><th>Mínimo</th></tr></thead>
+              <tbody id="drinkSheetRows"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="box">
+          <h3 style="margin-top:0">2. Registar Compra / Movimento de Insumos</h3>
           <div class="row">
             <label class="field">Insumo<select id="supSelect"></select></label>
             <label class="field">Tipo
@@ -205,32 +269,10 @@
           </details>
         </div>
 
-        <div class="box">
-          <h3 style="margin-top:0">2. Registar Compra / Movimento de Bebidas</h3>
-          <div class="row">
-            <label class="field">Bebida<select id="sp"></select></label>
-            <label class="field">Tipo
-              <select id="sk">
-                <option value="compra">Entrada / Compra</option>
-                <option value="perda">Perda / Quebra</option>
-                <option value="acerto">Acerto positivo</option>
-              </select>
-            </label>
-            <label class="field">Quantidade<input id="sq" type="number" min="1"></label>
-            <label class="field">Custo total (MT)<input id="scost" type="number" placeholder="0"></label>
-            <label class="field">Pago por
-              <select id="ssource"><option value="cash">Caixa</option><option value="owner">Proprietário</option></select>
-            </label>
-            <label class="field">Observação<input id="sn"></label>
-            <button onclick="moveStock()">Registar bebida</button>
-          </div>
-          <p id="smsg" class="muted"></p>
-        </div>
-
         <div class="box" style="overflow-x:auto">
-          <h3 style="margin-top:0">Últimos registos de compras e stock</h3>
+          <h3 style="margin-top:0">3. Registo Diário de Movimentos</h3>
           <table>
-            <thead><tr><th>Data</th><th>Item</th><th>Tipo</th><th>Qtd</th><th>Custo</th><th>Registado por</th><th>Obs.</th></tr></thead>
+            <thead><tr><th>Data / Hora</th><th>Item</th><th>Embalagem</th><th>Tipo</th><th>Qtd</th><th>Custo</th><th>Responsável</th><th>Obs.</th></tr></thead>
             <tbody id="moveRows"></tbody>
           </table>
         </div>
@@ -242,9 +284,12 @@
         <div class="box owner">
           <h3 style="margin-top:0">+ Adicionar novo produto</h3>
           <div class="row">
-            <label class="field">Nome do produto *<input id="npName" placeholder="Ex: Sumo Natural"></label>
+            <label class="field">Nome / Marca *<input id="npName" placeholder="Ex: Coca-Cola Zero"></label>
             <label class="field">Categoria
               <select id="npCat">
+                <option>Refresco</option>
+                <option>Água</option>
+                <option>Sumo</option>
                 <option>Hambúrgueres</option>
                 <option>Tostas</option>
                 <option>Prego no Pão</option>
@@ -253,9 +298,9 @@
                 <option>Asinhas de Frango</option>
                 <option>Refeições</option>
                 <option>Sopas</option>
-                <option>Bebidas</option>
               </select>
             </label>
+            <label class="field">Embalagem / Volume<input id="npPack" placeholder="Ex: Lata / 1,5 L"></label>
             <label class="field">Preço (MT) *<input id="npPrice" type="number" min="1"></label>
             <label class="field">Foto (opcional)<input id="npFile" type="file" accept="image/*"></label>
             <label class="field">Ou link da foto<input id="npImgUrl" placeholder="https://..."></label>
@@ -266,7 +311,7 @@
 
         <div class="box" style="overflow-x:auto">
           <table>
-            <thead><tr><th>Foto</th><th>Produto</th><th>Categoria</th><th>Preço (MT)</th><th>Stock?</th><th>Stock</th><th>Mín.</th><th>Ação</th></tr></thead>
+            <thead><tr><th>Foto</th><th>Produto</th><th>Categoria</th><th>Embalagem</th><th>Preço (MT)</th><th>Stock?</th><th>Stock</th><th>Mín.</th><th>Ação</th></tr></thead>
             <tbody id="prows"></tbody>
           </table>
         </div>
@@ -310,6 +355,7 @@
     let me, products = [], supplies = [], cart = {}, cartTotal = 0;
     const $ = id => document.getElementById(id);
     const fmt = n => new Intl.NumberFormat('pt-MZ').format(n || 0) + ' MT';
+    const isDrinkCat = c => ['Refresco', 'Água', 'Sumo', 'Bebidas'].includes(c);
     async function api(url, opt = {}) {
       const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opt });
       const d = await r.json();
@@ -358,6 +404,9 @@
       $('cashBox').classList.toggle('hide', $('pay').value !== 'cash');
       calcChange();
     }
+    function toggleNewDrink() {
+      $('newDrinkBox').classList.toggle('hide', $('sp').value !== '__new__');
+    }
     function calcChange() {
       const rec = Number($('received').value);
       const box = $('changeOut');
@@ -383,22 +432,37 @@
       renderMenu();
       renderProducts();
       renderSupplies();
-      const drinks = products.filter(p => p.category === 'Bebidas' || p.track);
-      $('sp').innerHTML = drinks.map(p => `<option value="${p.id}">${p.name} (${p.stock} un.)</option>`).join('') || '<option value="">Sem bebidas</option>';
+      renderDrinkSheet();
+      const drinks = products.filter(p => isDrinkCat(p.category) || p.track);
+      $('sp').innerHTML =
+        `<option value="__new__">+ Nova bebida (acrescentar agora)</option>` +
+        drinks.map(p => `<option value="${p.id}">${p.name}${p.packaging ? ' · ' + p.packaging : ''} (${p.stock})</option>`).join('');
+      toggleNewDrink();
       await dash();
       await history();
       await loadMoves();
       if (me.role === 'owner') { await expenses(); await users(); }
     }
+    function renderDrinkSheet() {
+      const filter = $('drinkFilter').value;
+      const rows = products.filter(p => {
+        if (!isDrinkCat(p.category) && !p.track) return false;
+        if (filter !== 'all') return p.category === filter;
+        return true;
+      });
+      $('drinkSheetRows').innerHTML = rows.map(p =>
+        `<tr><td>${p.category}</td><td><b>${p.name}</b></td><td>${p.packaging || '-'}</td><td>${p.stock}</td><td>${p.minstock}</td></tr>`
+      ).join('') || '<tr><td colspan="5" class="muted">Sem bebidas nesta família.</td></tr>';
+    }
     function renderMenu() {
       const q = $('search').value.toLowerCase();
       $('menu').innerHTML = products
-        .filter(p => (p.name + p.category).toLowerCase().includes(q))
+        .filter(p => (p.name + p.category + (p.packaging || '')).toLowerCase().includes(q))
         .map(p => `
           <button class="item" onclick="add(${p.id})">
             ${p.image ? `<img src="${p.image}" alt="${p.name}">` : ''}
             <b>${p.name}</b>
-            <small>${p.category} · ${fmt(p.price)}${p.track ? ` · Stock: ${p.stock}` : ''}</small>
+            <small>${p.category}${p.packaging ? ' · ' + p.packaging : ''} · ${fmt(p.price)}${p.track ? ` · Stock: ${p.stock}` : ''}</small>
           </button>
         `).join('');
     }
@@ -543,8 +607,8 @@
     async function loadMoves() {
       const a = await api('/api/moves');
       $('moveRows').innerHTML = a.map(m =>
-        `<tr><td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.kind}</td><td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${m.user_name || '-'}</td><td>${m.note || '-'}</td></tr>`
-      ).join('') || '<tr><td colspan="7" class="muted">Sem movimentos ainda.</td></tr>';
+        `<tr><td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.packaging || '-'}</td><td>${m.kind}</td><td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${m.user_name || '-'}</td><td>${m.note || '-'}</td></tr>`
+      ).join('') || '<tr><td colspan="8" class="muted">Sem movimentos ainda.</td></tr>';
     }
     function renderProducts() {
       const isOwner = me.role === 'owner';
@@ -553,6 +617,7 @@
           <td>${p.image ? `<img class="thumb" src="${p.image}" alt="">` : '<div class="thumb"></div>'}</td>
           <td>${isOwner ? `<input id="nm${p.id}" value="${p.name}" style="min-width:150px">` : p.name}</td>
           <td>${p.category}</td>
+          <td>${isOwner ? `<input id="pk${p.id}" value="${p.packaging || ''}" style="width:120px">` : (p.packaging || '-')}</td>
           <td><input id="pr${p.id}" type="number" value="${p.price}" style="width:75px" ${isOwner ? '' : 'disabled'}></td>
           <td><input id="tr${p.id}" type="checkbox" ${p.track ? 'checked' : ''} ${isOwner ? '' : 'disabled'}></td>
           <td>${p.track ? `<input id="st${p.id}" type="number" value="${p.stock}" style="width:65px" ${isOwner ? '' : 'disabled'}>` : '<span class="muted">N/A</span>'}</td>
@@ -570,12 +635,14 @@
           body: JSON.stringify({
             name: $('npName').value.trim(),
             category: $('npCat').value,
+            packaging: $('npPack').value.trim(),
             price: +$('npPrice').value,
             image
           })
         });
         $('npMsg').textContent = 'Produto adicionado com sucesso!';
         $('npName').value = '';
+        $('npPack').value = '';
         $('npPrice').value = '';
         $('npFile').value = '';
         $('npImgUrl').value = '';
@@ -587,6 +654,7 @@
         const imgBase64 = await readImageBase64($('im' + id));
         const body = {
           name: $('nm' + id).value.trim(),
+          packaging: $('pk' + id) ? $('pk' + id).value.trim() : undefined,
           price: +$('pr' + id).value,
           track: $('tr' + id).checked
         };
@@ -621,21 +689,28 @@
     }
     async function moveStock() {
       try {
-        await api('/api/stock', {
-          method: 'POST',
-          body: JSON.stringify({
-            id: +$('sp').value,
-            kind: $('sk').value,
-            qty: +$('sq').value,
-            unit_cost: +$('scost').value || 0,
-            source: $('ssource').value,
-            note: $('sn').value
-          })
-        });
+        const idVal = $('sp').value;
+        const body = {
+          id: idVal === '__new__' ? '__new__' : +idVal,
+          kind: $('sk').value,
+          qty: +$('sq').value,
+          unit_cost: +$('scost').value || 0,
+          source: $('ssource').value,
+          note: $('sn').value
+        };
+        if (idVal === '__new__') {
+          body.new_name = $('ndName').value.trim();
+          body.new_category = $('ndCat').value;
+          body.new_packaging = $('ndPack').value;
+          body.new_price = +$('ndPrice').value || 0;
+        }
+        await api('/api/stock', { method: 'POST', body: JSON.stringify(body) });
         $('smsg').textContent = 'Movimento de bebida registado!';
         $('sq').value = '';
         $('scost').value = '';
         $('sn').value = '';
+        $('ndName').value = '';
+        $('ndPrice').value = '';
         await load();
       } catch (e) { $('smsg').textContent = e.message; }
     }
