@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sabores da 2F · Gestão</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#f3f4f6;color:#202124;font:15px system-ui,-apple-system,sans-serif}
+    header{background:#111827;color:white;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+    header b{font-size:19px}header em{color:#f5d51c;font-style:normal}
+    .layout{display:flex;min-height:calc(100vh - 55px)}
+    nav{background:#1f2937;width:225px;padding:12px;flex-shrink:0}
+    nav button{display:block;width:100%;text-align:left;background:none;color:#e5e7eb;margin:3px 0;font-weight:500}
+    nav button.sel{background:#b5121b;color:white}
+    button{border:0;border-radius:8px;padding:10px 13px;background:#b5121b;color:white;font-weight:650;cursor:pointer}
+    button.gray{background:#e5e7eb;color:#111827}
+    button.ok{background:#059669}
+    button.warn{background:#d97706}
+    main{padding:22px;max-width:1400px;width:100%;margin:auto}
+    .page{display:none}.page.on{display:block}
+    .box,.metric{background:white;border:1px solid #e5e7eb;border-radius:12px;padding:15px;margin:10px 0}
+    .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    .metric small{color:#6b7280}.metric strong{display:block;font-size:22px;margin-top:5px}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+    .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#4b5563;margin:6px 0}
+    .field input,.field select,input,select{padding:10px;border:1px solid #d1d5db;border-radius:8px;background:white;font:inherit}
+    .field input,.field select{min-width:140px}
+    .grid{display:grid;grid-template-columns:1.25fr .75fr;gap:12px}
+    .catalog{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;max-height:480px;overflow:auto;margin-top:10px}
+    .item{background:#fff;color:#111827;border:1px solid #d1d5db;text-align:left;padding:10px}
+    .item:hover{border-color:#b5121b;background:#fef2f2}
+    .item small{display:block;color:#6b7280;margin-top:4px;font-weight:400}
+    .cartline{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #f3f4f6;gap:8px}
+    .total{text-align:right;font-size:24px;font-weight:800;margin:12px 0}
+    .hide{display:none!important}
+    .badge{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700}
+    .b-paid{background:#dcfce7;color:#166534}.b-pend{background:#fef3c7;color:#92400e}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    td,th{padding:9px;border-bottom:1px solid #e5e7eb;text-align:left}
+    th{background:#f9fafb;color:#4b5563;font-size:11px;text-transform:uppercase}
+    .login{max-width:360px;margin:9vh auto;background:white;padding:24px;border-radius:14px;border:1px solid #e5e7eb}
+    .muted{color:#6b7280;font-size:13px}
+    .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+    .receipt{background:white;width:340px;max-width:100%;padding:18px;border-radius:10px;font-family:monospace;font-size:13px}
+    @media print{body *{visibility:hidden}.receipt,.receipt *{visibility:visible}.receipt{position:fixed;left:0;top:0;width:100%}}
+    @media(max-width:900px){.metrics{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}}
+    @media(max-width:700px){.layout{display:block}nav{width:100%;display:flex;overflow:auto;gap:4px}nav button{white-space:nowrap;width:auto}.catalog{grid-template-columns:1fr 1fr}main{padding:12px}}
+  </style>
+</head>
+<body>
+  <header>
+    <b>SABORES DA <em>2F</em> · Gestão</b>
+    <div style="display:flex;align-items:center;gap:10px">
+      <span id="user" style="font-size:13px"></span>
+      <button class="gray" onclick="out()">Sair</button>
+    </div>
+  </header>
+
+  <div id="login" class="login">
+    <h2 style="margin-top:0">Entrar no sistema</h2>
+    <label class="field">Utilizador<input id="uname" autocomplete="username"></label>
+    <label class="field">Palavra-passe<input id="pass" type="password" autocomplete="current-password"></label>
+    <button onclick="login()" style="width:100%;margin-top:8px">Entrar</button>
+    <p id="err" class="muted" style="color:#b5121b"></p>
+  </div>
+
+  <div id="app" class="layout hide">
+    <nav>
+      <button class="sel" data-p="home">Painel & Lucros</button>
+      <button data-p="sell">Registar venda</button>
+      <button data-p="credit">Fiado / Pendentes</button>
+      <button data-p="history">Histórico</button>
+      <button data-p="catalog">Produtos e preços</button>
+      <button class="owner" data-p="expenses">Despesas</button>
+      <button class="owner" data-p="stock">Compras & Stock</button>
+      <button class="owner" data-p="users">Funcionários</button>
+    </nav>
+
+    <main>
+      <section id="home" class="page on">
+        <h1>Painel & Lucros (Hoje)</h1>
+        <div class="metrics">
+          <div class="metric"><small>Vendas recebidas</small><strong id="vtotal">0 MT</strong></div>
+          <div class="metric"><small>Em aberto (Fiado)</small><strong id="ptotal">0 MT</strong></div>
+          <div class="metric owner"><small>Saídas (Compras + Caixa)</small><strong id="etotal">0 MT</strong></div>
+          <div class="metric owner"><small>Lucro líquido (Caixa)</small><strong id="ltotal">0 MT</strong></div>
+        </div>
+        <div class="box owner">
+          <h3>Alertas de stock mínimo</h3>
+          <div id="alerts" class="muted">Sem alertas.</div>
+        </div>
+      </section>
+
+      <section id="sell" class="page">
+        <h1>Registar venda</h1>
+        <div class="grid">
+          <div class="box">
+            <input id="search" placeholder="Pesquisar no menu..." oninput="renderMenu()" style="width:100%">
+            <div id="menu" class="catalog"></div>
+          </div>
+          <div class="box">
+            <h3 style="margin-top:0">Venda actual</h3>
+            <div id="cart"></div>
+            <div class="total" id="total">0 MT</div>
+            <label class="field">Tipo de pedido
+              <select id="mode" onchange="toggleCredit()">
+                <option value="paid">Pago na hora</option>
+                <option value="credit">Pagar depois (Fiado)</option>
+              </select>
+            </label>
+            <div id="paidFields">
+              <label class="field">Pagamento
+                <select id="pay">
+                  <option value="cash">Dinheiro</option>
+                  <option value="mpesa">M-Pesa</option>
+                  <option value="emola">e-Mola</option>
+                  <option value="card">Cartão / POS</option>
+                  <option value="other">Outro</option>
+                </select>
+              </label>
+            </div>
+            <div id="creditFields" class="hide">
+              <label class="field">Nome do cliente *<input id="cname" placeholder="Ex: João Machava"></label>
+              <label class="field">Telefone / WhatsApp<input id="cphone" placeholder="84/85/86/87..."></label>
+              <label class="field">Observação<input id="cnote" placeholder="Ex: Paga na sexta-feira"></label>
+            </div>
+            <button onclick="finish()" style="width:100%;margin-top:8px">Confirmar venda</button>
+            <p id="sellmsg" class="muted"></p>
+          </div>
+        </div>
+      </section>
+
+      <section id="credit" class="page">
+        <h1>Fiado / Pendentes</h1>
+        <div class="box" style="overflow-x:auto">
+          <table>
+            <thead><tr><th>N.º</th><th>Data</th><th>Cliente</th><th>Contacto</th><th>Obs.</th><th>Valor</th><th>Ação</th></tr></thead>
+            <tbody id="pendingRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="history" class="page">
+        <h1>Histórico de vendas</h1>
+        <div class="box" style="overflow-x:auto">
+          <table>
+            <thead><tr><th>N.º</th><th>Data</th><th>Operador</th><th>Estado</th><th>Pagamento</th><th>Cliente</th><th>Total</th><th></th></tr></thead>
+            <tbody id="sales"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="catalog" class="page">
+        <h1>Produtos e preços</h1>
+        <div class="box" style="overflow-x:auto">
+          <table>
+            <thead><tr><th>Produto</th><th>Categoria</th><th>Preço (MT)</th><th>Controlar stock</th><th>Stock</th><th>Mín.</th><th></th></tr></thead>
+            <tbody id="prows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="expenses" class="page owner">
+        <h1>Despesas</h1>
+        <div class="box row">
+          <label class="field">Descrição<input id="edesc"></label>
+          <label class="field">Valor MT<input id="eamount" type="number"></label>
+          <label class="field">Origem
+            <select id="esource"><option value="cash">Caixa</option><option value="owner">Proprietário</option></select>
+          </label>
+          <button onclick="expense()">Guardar</button>
+        </div>
+        <p id="emsg" class="muted"></p>
+        <div class="box" style="overflow-x:auto">
+          <table><thead><tr><th>Data</th><th>Descrição</th><th>Origem</th><th>Valor</th></tr></thead><tbody id="erows"></tbody></table>
+        </div>
+      </section>
+
+      <section id="stock" class="page owner">
+        <h1>Compras & Movimentos de stock</h1>
+        <div class="box row">
+          <label class="field">Produto<select id="sp"></select></label>
+          <label class="field">Tipo
+            <select id="sk">
+              <option value="compra">Entrada / Compra</option>
+              <option value="perda">Perda / Quebra</option>
+              <option value="acerto">Acerto positivo</option>
+            </select>
+          </label>
+          <label class="field">Quantidade<input id="sq" type="number"></label>
+          <label class="field">Custo total (MT)<input id="scost" type="number" placeholder="0"></label>
+          <label class="field">Pago por
+            <select id="ssource"><option value="cash">Caixa</option><option value="owner">Proprietário</option></select>
+          </label>
+          <label class="field">Observação<input id="sn"></label>
+          <button onclick="moveStock()">Registar</button>
+        </div>
+        <p id="smsg" class="muted"></p>
+      </section>
+
+      <section id="users" class="page owner">
+        <h1>Funcionários</h1>
+        <div class="box row">
+          <label class="field">Nome<input id="un"></label>
+          <label class="field">Utilizador<input id="uu"></label>
+          <label class="field">Senha (mín. 8)<input id="up" type="password"></label>
+          <button onclick="addUser()">Criar conta</button>
+        </div>
+        <p id="umsg" class="muted"></p>
+        <div class="box" id="ulist" style="overflow-x:auto"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hide" onclick="if(event.target===this)closeModal()">
+    <div class="receipt" id="receiptBox"></div>
+  </div>
+
+  <script>
+    let me, products = [], cart = {};
+    const $ = id => document.getElementById(id);
+    const fmt = n => new Intl.NumberFormat('pt-MZ').format(n || 0) + ' MT';
+    async function api(url, opt = {}) {
+      const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opt });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || 'Erro');
+      return d;
+    }
+    async function login() {
+      try {
+        me = await api('/api/login', {
+          method: 'POST',
+          body: JSON.stringify({ username: $('uname').value, password: $('pass').value })
+        });
+        start();
+      } catch (e) { $('err').textContent = e.message; }
+    }
+    async function out() { await api('/api/logout', { method: 'POST' }); location.reload(); }
+    function start() {
+      $('login').classList.add('hide');
+      $('app').classList.remove('hide');
+      $('user').textContent = me.name + ' · ' + me.role;
+      document.querySelectorAll('.owner').forEach(x => x.classList.toggle('hide', me.role !== 'owner'));
+      load();
+    }
+    document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+      document.querySelectorAll('nav button').forEach(x => x.classList.remove('sel'));
+      b.classList.add('sel');
+      document.querySelectorAll('.page').forEach(x => x.classList.remove('on'));
+      $(b.dataset.p).classList.add('on');
+    });
+    function toggleCredit() {
+      const isCredit = $('mode').value === 'credit';
+      $('paidFields').classList.toggle('hide', isCredit);
+      $('creditFields').classList.toggle('hide', !isCredit);
+    }
+    async function load() {
+      products = await api('/api/products');
+      renderMenu();
+      renderProducts();
+      $('sp').innerHTML = products.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+      await dash();
+      await history();
+      if (me.role === 'owner') { await expenses(); await users(); }
+    }
+    function renderMenu() {
+      const q = $('search').value.toLowerCase();
+      $('menu').innerHTML = products
+        .filter(p => (p.name + p.category).toLowerCase().includes(q))
+        .map(p => `<button class="item" onclick="add(${p.id})"><b>${p.name}</b><small>${p.category} · ${fmt(p.price)}</small></button>`)
+        .join('');
+    }
+    function add(id) { cart[id] = (cart[id] || 0) + 1; renderCart(); }
+    function change(id, d) { cart[id] += d; if (cart[id] <= 0) delete cart[id]; renderCart(); }
+    function renderCart() {
+      let total = 0;
+      $('cart').innerHTML = Object.entries(cart).map(([id, q]) => {
+        const p = products.find(x => x.id == id), v = p.price * q;
+        total += v;
+        return `<div class="cartline"><span>${p.name} · ${q} un.</span><span>${fmt(v)} <button class="gray" onclick="change(${id},-1)">−</button> <button class="gray" onclick="change(${id},1)">+</button></span></div>`;
+      }).join('') || '<p class="muted">Nenhum item selecionado.</p>';
+      $('total').textContent = fmt(total);
+    }
+    async function finish() {
+      try {
+        const mode = $('mode').value;
+        const payload = {
+          items: Object.entries(cart).map(([id, qty]) => ({ id: +id, qty })),
+          mode,
+          payment: mode === 'credit' ? 'credit' : $('pay').value,
+          customer_name: $('cname').value.trim(),
+          customer_phone: $('cphone').value.trim(),
+          note: $('cnote').value.trim()
+        };
+        const d = await api('/api/sales', { method: 'POST', body: JSON.stringify(payload) });
+        $('sellmsg').textContent = mode === 'credit'
+          ? `Pedido #${d.id} registado em FIADO (${fmt(d.total)})`
+          : `Venda #${d.id} paga: ${fmt(d.total)}`;
+        openReceipt({
+          ...payload,
+          id: d.id,
+          total: d.total,
+          status: mode === 'credit' ? 'pending' : 'paid',
+          itemsDetailed: Object.entries(cart).map(([id, qty]) => {
+            const p = products.find(x => x.id == id);
+            return { name: p.name, qty, total: p.price * qty };
+          })
+        });
+        cart = {};
+        $('cname').value = '';
+        $('cphone').value = '';
+        $('cnote').value = '';
+        renderCart();
+        await dash();
+        await history();
+      } catch (e) { $('sellmsg').textContent = e.message; }
+    }
+    async function settleSale(id) {
+      const payment = prompt('Forma de pagamento recebida (cash, mpesa, emola, card, other):', 'cash');
+      if (!payment) return;
+      try {
+        await api('/api/sales/' + id + '/settle', { method: 'POST', body: JSON.stringify({ payment }) });
+        await dash();
+        await history();
+      } catch (e) { alert(e.message); }
+    }
+    function openReceipt(s) {
+      $('receiptBox').innerHTML = `
+        <div style="text-align:center"><b>SABORES DA 2F</b><br>Tel: 880352381 / 857993157<br>Pedido #${s.id} · ${s.status === 'pending' ? 'PENDENTE (FIADO)' : 'PAGO'}</div><hr>
+        ${(s.itemsDetailed || []).map(i => `<div style="display:flex;justify-content:space-between"><span>${i.qty}x ${i.name}</span><span>${fmt(i.total)}</span></div>`).join('')}<hr>
+        <div style="display:flex;justify-content:space-between"><b>TOTAL</b><b>${fmt(s.total)}</b></div>
+        ${s.customer_name ? `<div>Cliente: ${s.customer_name}</div>` : ''}
+        <br><button onclick="window.print()" style="width:100%">Imprimir</button>
+        <button class="gray" onclick="closeModal()" style="width:100%;margin-top:6px">Fechar</button>
+      `;
+      $('modal').classList.remove('hide');
+    }
+    function closeModal() { $('modal').classList.add('hide'); }
+    async function dash() {
+      const d = await api('/api/dashboard');
+      $('vtotal').textContent = fmt(d.total);
+      $('ptotal').textContent = fmt(d.pending_total);
+      if (me.role === 'owner') {
+        const outCash = (d.expenses || 0) + (d.purchases_cash || 0);
+        $('etotal').textContent = fmt(outCash);
+        $('ltotal').textContent = fmt(d.profit);
+        $('alerts').innerHTML = (d.low || []).map(x => `${x.name}: ${x.stock} (mínimo ${x.minstock})`).join('<br>') || 'Sem alertas de stock.';
+      }
+    }
+    async function history() {
+      const a = await api('/api/sales');
+      $('pendingRows').innerHTML = a.filter(x => x.status === 'pending').map(x =>
+        `<tr><td>#${x.id}</td><td>${x.created}</td><td>${x.customer_name || '-'}</td><td>${x.customer_phone || '-'}</td><td>${x.note || '-'}</td><td>${fmt(x.total)}</td><td><button class="ok" onclick="settleSale(${x.id})">Receber</button></td></tr>`
+      ).join('') || '<tr><td colspan="7" class="muted">Sem pedidos em aberto.</td></tr>';
+      $('sales').innerHTML = a.map(x =>
+        `<tr><td>#${x.id}</td><td>${x.created}</td><td>${x.operator}</td><td><span class="badge ${x.status === 'pending' ? 'b-pend' : 'b-paid'}">${x.status === 'pending' ? 'Fiado' : 'Pago'}</span></td><td>${x.payment}</td><td>${x.customer_name || '-'}</td><td>${fmt(x.total)}</td><td>${x.status === 'pending' ? `<button class="warn" onclick="settleSale(${x.id})">Dar baixa</button>` : ''}</td></tr>`
+      ).join('');
+    }
+    function renderProducts() {
+      $('prows').innerHTML = products.map(p =>
+        `<tr><td>${p.name}</td><td>${p.category}</td><td><input id="pr${p.id}" type="number" value="${p.price}" style="width:75px"></td><td><input id="tr${p.id}" type="checkbox" ${p.track ? 'checked' : ''}></td><td><input id="st${p.id}" type="number" value="${p.stock}" style="width:65px"></td><td><input id="ms${p.id}" type="number" value="${p.minstock}" style="width:65px"></td><td><button onclick="saveProduct(${p.id})">Guardar</button></td></tr>`
+      ).join('');
+    }
+    async function saveProduct(id) {
+      try {
+        await api('/api/products/' + id, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            price: +$('pr' + id).value,
+            track: $('tr' + id).checked,
+            stock: +$('st' + id).value,
+            minstock: +$('ms' + id).value
+          })
+        });
+        await load();
+        alert('Produto actualizado');
+      } catch (e) { alert(e.message); }
+    }
+    async function expense() {
+      try {
+        await api('/api/expenses', {
+          method: 'POST',
+          body: JSON.stringify({
+            description: $('edesc').value,
+            amount: +$('eamount').value,
+            source: $('esource').value
+          })
+        });
+        $('emsg').textContent = 'Despesa registada';
+        await expenses();
+        await dash();
+      } catch (e) { $('emsg').textContent = e.message; }
+    }
+    async function expenses() {
+      const a = await api('/api/expenses');
+      $('erows').innerHTML = a.map(x =>
+        `<tr><td>${x.created}</td><td>${x.description}</td><td>${x.source === 'cash' ? 'Caixa' : 'Proprietário'}</td><td>${fmt(x.amount)}</td></tr>`
+      ).join('');
+    }
+    async function moveStock() {
+      try {
+        await api('/api/stock', {
+          method: 'POST',
+          body: JSON.stringify({
+            id: +$('sp').value,
+            kind: $('sk').value,
+            qty: +$('sq').value,
+            unit_cost: +$('scost').value || 0,
+            source: $('ssource').value,
+            note: $('sn').value
+          })
+        });
+        $('smsg').textContent = 'Movimento registado';
+        await load();
+      } catch (e) { $('smsg').textContent = e.message; }
+    }
+    async function addUser() {
+      try {
+        await api('/api/users', {
+          method: 'POST',
+          body: JSON.stringify({ name: $('un').value, username: $('uu').value, password: $('up').value })
+        });
+        $('umsg').textContent = 'Conta criada';
+        await users();
+      } catch (e) { $('umsg').textContent = e.message; }
+    }
+    async function users() {
+      const a = await api('/api/users');
+      $('ulist').innerHTML = '<table><tr><th>Nome</th><th>Utilizador</th><th>Perfil</th><th>Estado</th></tr>' +
+        a.map(x => `<tr><td>${x.name}</td><td>${x.username}</td><td>${x.role}</td><td>${x.active ? 'Activo' : 'Inactivo'}</td></tr>`).join('') +
+        '</table>';
+    }
+    (async () => { try { me = await api('/api/me'); start(); } catch {} })();
+  </script>
+</body>
+</html>
