@@ -78,7 +78,7 @@
       <button data-p="history">Histórico</button>
       <button data-p="stock">Compras & Stock</button>
       <button data-p="catalog">Produtos e preços</button>
-      <button class="owner" data-p="recipes">Receitas (Ovos)</button>
+      <button class="owner" data-p="recipes">Receitas & Ficha</button>
       <button class="owner" data-p="reports">Margem & Rateio</button>
       <button class="owner" data-p="expenses">Despesas</button>
       <button class="owner" data-p="users">Funcionários</button>
@@ -304,16 +304,50 @@
       </section>
 
       <section id="recipes" class="page owner">
-        <h1>Receitas & Contagem de Insumos (ex.: Ovos)</h1>
-        <div class="box row">
-          <label class="field">Prato / Produto<select id="recProd"></select></label>
-          <label class="field">Insumo<select id="recSup"></select></label>
-          <label class="field">Qtd por unidade<input id="recQty" type="number" step="0.25" min="0.25" value="1"></label>
-          <button class="ok" onclick="saveRecipe()">Guardar receita</button>
+        <h1>Ficha Técnica & O que Vem em Cada Produto</h1>
+        <p class="muted" style="margin-top:-6px">
+          Um mesmo insumo (ex.: Ovos, Queijo, Maionese) pode entrar em vários pratos. Cada venda desconta todos os ingredientes configurados.
+        </p>
+
+        <div class="box">
+          <h3 style="margin-top:0">1. Adicionar / atualizar ingrediente num produto</h3>
+          <div class="row">
+            <label class="field">Produto<select id="recProd" onchange="renderRecipePreview()"></select></label>
+            <label class="field">Insumo<select id="recSup"></select></label>
+            <label class="field">Qtd / un.<input id="recQty" type="number" step="0.25" min="0.25" value="1"></label>
+            <label class="field">Tipo
+              <select id="recOpt"><option value="0">Obrigatório</option><option value="1">Opcional</option></select>
+            </label>
+            <label class="field">Observação<input id="recNote" placeholder="Ex: 1 fatia, fio de óleo"></label>
+            <button class="ok" onclick="saveRecipe()">Adicionar à ficha</button>
+          </div>
+          <div id="recPreview" class="muted" style="margin-top:10px"></div>
         </div>
+
+        <div class="box">
+          <h3 style="margin-top:0">2. Aplicar ingrediente a uma categoria inteira</h3>
+          <div class="row">
+            <label class="field">Categoria
+              <select id="recCat">
+                <option>Hambúrgueres</option><option>Tostas</option><option>Sandes</option>
+                <option>Prego no Pão</option><option>Batata Frita</option><option>Asinhas de Frango</option>
+                <option>Refeições</option><option>Sopas</option>
+              </select>
+            </label>
+            <label class="field">Insumo<select id="recBulkSup"></select></label>
+            <label class="field">Qtd / un.<input id="recBulkQty" type="number" step="0.25" min="0.25" value="1"></label>
+            <label class="field">Observação<input id="recBulkNote" placeholder="Ex: Padrão da casa"></label>
+            <button class="warn" onclick="saveRecipeBulk()">Aplicar a todos</button>
+          </div>
+          <p id="recBulkMsg" class="muted"></p>
+        </div>
+
         <div class="box" style="overflow-x:auto">
+          <h3 style="margin-top:0">3. Composição completa por produto</h3>
           <table>
-            <thead><tr><th>Produto</th><th>Categoria</th><th>Insumo</th><th>Qtd / un.</th><th></th></tr></thead>
+            <thead>
+              <tr><th>Produto</th><th>Categoria</th><th>O que vem (ingredientes e quantidades)</th><th>Custo ficha</th></tr>
+            </thead>
             <tbody id="recipeRows"></tbody>
           </table>
         </div>
@@ -385,7 +419,7 @@
   </div>
 
   <script>
-    let me, products = [], supplies = [], cart = {}, cartTotal = 0;
+    let me, products = [], supplies = [], recipesCache = [], cart = {}, cartTotal = 0;
     const $ = id => document.getElementById(id);
     const fmt = n => new Intl.NumberFormat('pt-MZ').format(Math.round(n || 0)) + ' MT';
     const isDrinkCat = c => ['Refresco', 'Água', 'Sumo', 'Bebidas'].includes(c);
@@ -646,18 +680,76 @@
       } catch (e) { alert(e.message); }
     }
     async function loadRecipes() {
-      $('recProd').innerHTML = products.filter(p => !isDrinkCat(p.category)).map(p => `<option value="${p.id}">${p.name}</option>`).join('');
-      $('recSup').innerHTML = supplies.map(s => `<option value="${s.id}">${s.name} (${s.unit})</option>`).join('');
-      const rows = await api('/api/recipes');
-      $('recipeRows').innerHTML = rows.map(r =>
-        `<tr><td><b>${r.product_name}</b></td><td>${r.category}</td><td>${r.supply_name}</td><td>${r.qty_per_unit} ${r.unit}</td><td><button class="gray" onclick="delRecipe(${r.product_id},${r.supply_id})">Remover</button></td></tr>`
-      ).join('') || '<tr><td colspan="5" class="muted">Sem receitas configuradas.</td></tr>';
+      const nonDrinks = products.filter(p => !isDrinkCat(p.category));
+      const currentProd = $('recProd').value;
+      $('recProd').innerHTML = nonDrinks.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+      if (currentProd && nonDrinks.some(p => String(p.id) === String(currentProd))) {
+        $('recProd').value = currentProd;
+      }
+
+      const supOpts = supplies.map(s => `<option value="${s.id}">${s.name} (${s.unit})</option>`).join('');
+      $('recSup').innerHTML = supOpts;
+      $('recBulkSup').innerHTML = supOpts;
+
+      recipesCache = await api('/api/recipes');
+      renderRecipePreview();
+
+      const grouped = new Map();
+      for (const r of recipesCache) {
+        if (!grouped.has(r.product_id)) {
+          grouped.set(r.product_id, { name: r.product_name, category: r.category, items: [], cost: 0 });
+        }
+        const g = grouped.get(r.product_id);
+        g.items.push(r);
+        g.cost += (r.qty_per_unit || 0) * (r.avg_cost || 0);
+      }
+
+      const rows = Array.from(grouped.entries()).map(([pid, g]) => {
+        const chips = g.items.map(i =>
+          `<span style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:999px;padding:3px 9px;margin:2px;font-size:12px">
+            <b>${i.qty_per_unit} ${i.unit}</b> ${i.supply_name}${i.optional ? ' <em>(opc.)</em>' : ''}${i.note ? ` · ${i.note}` : ''}
+            <button class="gray" style="padding:1px 6px;font-size:11px" onclick="delRecipe(${pid},${i.supply_id})">×</button>
+          </span>`
+        ).join('');
+        return `<tr><td><b>${g.name}</b></td><td>${g.category}</td><td>${chips}</td><td>${fmt(g.cost)}</td></tr>`;
+      });
+
+      $('recipeRows').innerHTML = rows.join('') || '<tr><td colspan="4" class="muted">Ainda não definiu o que vem em nenhum produto.</td></tr>';
+    }
+    function renderRecipePreview() {
+      const pid = Number($('recProd').value);
+      const list = recipesCache.filter(r => r.product_id === pid);
+      $('recPreview').innerHTML = list.length
+        ? 'Composição actual deste produto: ' + list.map(r => `<b>${r.qty_per_unit} ${r.unit} ${r.supply_name}</b>${r.optional ? ' (opcional)' : ''}`).join(' + ')
+        : 'Este produto ainda não tem ingredientes ligados.';
     }
     async function saveRecipe() {
       await api('/api/recipes', {
         method: 'POST',
-        body: JSON.stringify({ product_id: +$('recProd').value, supply_id: +$('recSup').value, qty_per_unit: +$('recQty').value })
+        body: JSON.stringify({
+          product_id: +$('recProd').value,
+          supply_id: +$('recSup').value,
+          qty_per_unit: +$('recQty').value,
+          optional: $('recOpt').value === '1',
+          note: $('recNote').value.trim()
+        })
       });
+      $('recNote').value = '';
+      await loadRecipes();
+    }
+    async function saveRecipeBulk() {
+      const res = await api('/api/recipes/bulk', {
+        method: 'POST',
+        body: JSON.stringify({
+          category: $('recCat').value,
+          supply_id: +$('recBulkSup').value,
+          qty_per_unit: +$('recBulkQty').value,
+          optional: false,
+          note: $('recBulkNote').value.trim()
+        })
+      });
+      $('recBulkNote').value = '';
+      $('recBulkMsg').textContent = `Aplicado a ${res.updated} produto(s) da categoria ${$('recCat').value}.`;
       await loadRecipes();
     }
     async function delRecipe(productId, supplyId) {
