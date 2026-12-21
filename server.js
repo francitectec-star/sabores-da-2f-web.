@@ -124,13 +124,7 @@ safeAlter("ALTER TABLE moves ADD COLUMN source TEXT DEFAULT 'cash'");
 safeAlter("ALTER TABLE moves ADD COLUMN user_name TEXT");
 
 const drinkBrands = [
-  "Coca-Cola",
-  "Fanta Laranja",
-  "Fanta Uva",
-  "Fanta Ananás",
-  "Fanta Maçã",
-  "Sprite",
-  "Sparletta"
+  "Coca-Cola", "Fanta Laranja", "Fanta Uva", "Fanta Ananás", "Fanta Maçã", "Sprite", "Sparletta"
 ];
 const drinkPacks = [
   ["Garrafa de vidro", 50],
@@ -193,17 +187,13 @@ const dishMenu = [
 ];
 
 if (!db.prepare("SELECT COUNT(*) n FROM products").get().n) {
-  const ins = db.prepare(
-    "INSERT INTO products(name,category,packaging,price,track) VALUES(?,?,?,?,?)"
-  );
+  const ins = db.prepare("INSERT INTO products(name,category,packaging,price,track) VALUES(?,?,?,?,?)");
   db.transaction(() => {
     drinkCatalog.forEach((row) => ins.run(...row));
     dishMenu.forEach(([name, cat, pack, price]) => ins.run(name, cat, pack, price, 0));
   })();
 } else {
-  db.prepare(
-    "UPDATE products SET track=0 WHERE category NOT IN ('Refresco','Água','Sumo','Bebidas')"
-  ).run();
+  db.prepare("UPDATE products SET track=0 WHERE category NOT IN ('Refresco','Água','Sumo','Bebidas')").run();
 }
 
 const initialSupplies = [
@@ -213,22 +203,14 @@ const initialSupplies = [
   ["Maionese", "pote", 0, 2, 1],
   ["Caldos", "caixa", 0, 2, 1]
 ];
-const insS = db.prepare(
-  "INSERT OR IGNORE INTO supplies(name,unit,stock,minstock,shared_pool) VALUES(?,?,?,?,?)"
-);
+const insS = db.prepare("INSERT OR IGNORE INTO supplies(name,unit,stock,minstock,shared_pool) VALUES(?,?,?,?,?)");
 db.transaction(() => initialSupplies.forEach((s) => insS.run(...s)))();
 
 if (!db.prepare("SELECT COUNT(*) n FROM product_recipes").get().n) {
   const egg = db.prepare("SELECT id FROM supplies WHERE name='Ovos'").get();
   if (egg) {
-    const eggDishes = db
-      .prepare(
-        "SELECT id FROM products WHERE category IN ('Tostas','Hambúrgueres','Sandes','Prego no Pão')"
-      )
-      .all();
-    const insR = db.prepare(
-      "INSERT OR IGNORE INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note) VALUES(?,?,1,0,'')"
-    );
+    const eggDishes = db.prepare("SELECT id FROM products WHERE category IN ('Tostas','Hambúrgueres','Sandes','Prego no Pão')").all();
+    const insR = db.prepare("INSERT OR IGNORE INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note) VALUES(?,?,1,0,'')");
     db.transaction(() => eggDishes.forEach((d) => insR.run(d.id, egg.id)))();
   }
 }
@@ -244,27 +226,16 @@ if (!db.prepare("SELECT COUNT(*) n FROM users").get().n) {
 app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "10mb" }));
-app.use(
-  session({
-    secret: process.env.SESSION_SECRET || "change-me-in-env",
-    resave: false,
-    saveUninitialized: false,
-    cookie: {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: "auto",
-      maxAge: 28800000
-    }
-  })
-);
+app.use(session({
+  secret: process.env.SESSION_SECRET || "change-me-in-env",
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, sameSite: "lax", secure: "auto", maxAge: 28800000 }
+}));
 app.use(express.static(path.join(__dirname, "public")));
 
-const auth = (req, res, next) =>
-  req.session.u ? next() : res.status(401).json({ error: "Inicie sessão." });
-const owner = (req, res, next) =>
-  req.session.u.role === "owner"
-    ? next()
-    : res.status(403).json({ error: "Acesso reservado ao proprietário." });
+const auth = (req, res, next) => req.session.u ? next() : res.status(401).json({ error: "Inicie sessão." });
+const owner = (req, res, next) => req.session.u.role === "owner" ? next() : res.status(403).json({ error: "Acesso reservado ao proprietário." });
 
 function buildBackupPayload() {
   return {
@@ -284,20 +255,14 @@ function buildBackupPayload() {
 function writeDailyBackup() {
   const day = new Date().toISOString().slice(0, 10);
   const file = path.join(BACKUP_DIR, `sabores2f-${day}.json`);
-  if (!fs.existsSync(file)) {
-    fs.writeFileSync(file, JSON.stringify(buildBackupPayload(), null, 2));
-  }
+  if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(buildBackupPayload(), null, 2));
 }
 try { writeDailyBackup(); } catch (_) {}
 setInterval(() => { try { writeDailyBackup(); } catch (_) {} }, 6 * 60 * 60 * 1000);
 
 app.post("/api/login", (req, res) => {
-  const u = db
-    .prepare("SELECT * FROM users WHERE username=? AND active=1")
-    .get(req.body.username);
-  if (!u || !bcrypt.compareSync(req.body.password || "", u.password)) {
-    return res.status(401).json({ error: "Credenciais inválidas." });
-  }
+  const u = db.prepare("SELECT * FROM users WHERE username=? AND active=1").get(req.body.username);
+  if (!u || !bcrypt.compareSync(req.body.password || "", u.password)) return res.status(401).json({ error: "Credenciais inválidas." });
   req.session.u = { id: u.id, name: u.name, role: u.role };
   res.json(req.session.u);
 });
@@ -313,29 +278,21 @@ app.get("/api/backup", auth, owner, (req, res) => {
 
 app.post("/api/restore", auth, owner, (req, res) => {
   const b = req.body;
-  if (!b || !Array.isArray(b.products) || !Array.isArray(b.sales)) {
-    return res.status(400).json({ error: "Ficheiro de backup inválido." });
-  }
+  if (!b || !Array.isArray(b.products) || !Array.isArray(b.sales)) return res.status(400).json({ error: "Ficheiro de backup inválido." });
   db.transaction(() => {
     db.exec("DELETE FROM items; DELETE FROM sales; DELETE FROM expenses; DELETE FROM moves; DELETE FROM product_recipes; DELETE FROM supplies; DELETE FROM products;");
     const insP = db.prepare("INSERT INTO products(id,name,category,packaging,price,cost,image,active,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
     for (const p of b.products) insP.run(p.id, p.name, p.category, p.packaging || "", p.price, p.cost || 0, p.image || "", p.active ?? 1, p.track ?? 0, p.stock ?? 0, p.minstock ?? 0);
-
     const insSup = db.prepare("INSERT INTO supplies(id,name,unit,stock,minstock,avg_cost,shared_pool,active) VALUES(?,?,?,?,?,?,?,?)");
     for (const s of b.supplies || []) insSup.run(s.id, s.name, s.unit || "un", s.stock ?? 0, s.minstock ?? 0, s.avg_cost ?? 0, s.shared_pool ?? 0, s.active ?? 1);
-
     const insR = db.prepare("INSERT INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note) VALUES(?,?,?,?,?)");
     for (const r of b.product_recipes || []) insR.run(r.product_id, r.supply_id, r.qty_per_unit ?? 1, r.optional ?? 0, r.note || "");
-
     const insSa = db.prepare("INSERT INTO sales(id,total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const s of b.sales || []) insSa.run(s.id, s.total, s.cogs_amount ?? 0, s.payment, s.amount_paid ?? 0, s.change_amount ?? 0, s.status, s.customer_name, s.customer_phone, s.note, s.paid_at, s.user_id, s.created);
-
     const insIt = db.prepare("INSERT INTO items(id,sale_id,product_id,name,qty,price,total) VALUES(?,?,?,?,?,?,?)");
     for (const i of b.items || []) insIt.run(i.id, i.sale_id, i.product_id, i.name, i.qty, i.price, i.total);
-
     const insEx = db.prepare("INSERT INTO expenses(id,description,amount,source,category,created) VALUES(?,?,?,?,?,?)");
     for (const e of b.expenses || []) insEx.run(e.id, e.description, e.amount, e.source, e.category, e.created);
-
     const insMv = db.prepare("INSERT INTO moves(id,product_id,supply_id,kind,qty,unit_cost,source,note,user_name,created) VALUES(?,?,?,?,?,?,?,?,?,?)");
     for (const m of b.moves || []) insMv.run(m.id, m.product_id, m.supply_id, m.kind, m.qty, m.unit_cost ?? 0, m.source || "cash", m.note || "", m.user_name || "", m.created);
   })();
@@ -352,15 +309,10 @@ app.post("/api/products", auth, owner, (req, res) => {
   const category = (b.category || "Refeições").trim();
   const packaging = (b.packaging || "").trim();
   const price = Number(b.price);
-  if (!name || !price || price < 1) {
-    return res.status(400).json({ error: "Nome e preço válido são obrigatórios." });
-  }
+  if (!name || !price || price < 1) return res.status(400).json({ error: "Nome e preço válido são obrigatórios." });
   const isDrink = ["Refresco", "Água", "Sumo", "Bebidas"].includes(category);
   const track = isDrink || b.track ? 1 : 0;
-  const r = db
-    .prepare(
-      "INSERT INTO products(name,category,packaging,price,cost,image,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?,?)"
-    )
+  const r = db.prepare("INSERT INTO products(name,category,packaging,price,cost,image,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?,?)")
     .run(name, category, packaging, price, Number(b.cost) || 0, b.image || "", track, Number(b.stock) || 0, Number(b.minstock) || 0);
   res.json({ ok: true, id: r.lastInsertRowid });
 });
@@ -369,35 +321,22 @@ app.patch("/api/products/:id", auth, owner, (req, res) => {
   const p = db.prepare("SELECT * FROM products WHERE id=?").get(req.params.id);
   if (!p) return res.status(404).json({ error: "Produto não encontrado" });
   const b = req.body;
-  db.prepare(
-    "UPDATE products SET name=?,category=?,packaging=?,price=?,image=?,track=?,stock=?,minstock=? WHERE id=?"
-  ).run(
-    b.name ?? p.name,
-    b.category ?? p.category,
-    b.packaging ?? p.packaging,
-    b.price ?? p.price,
-    b.image === undefined ? p.image : b.image,
-    b.track === undefined ? p.track : b.track ? 1 : 0,
-    b.stock ?? p.stock,
-    b.minstock ?? p.minstock,
-    p.id
-  );
+  db.prepare("UPDATE products SET name=?,category=?,packaging=?,price=?,image=?,track=?,stock=?,minstock=? WHERE id=?")
+    .run(b.name ?? p.name, b.category ?? p.category, b.packaging ?? p.packaging, b.price ?? p.price,
+      b.image === undefined ? p.image : b.image, b.track === undefined ? p.track : b.track ? 1 : 0,
+      b.stock ?? p.stock, b.minstock ?? p.minstock, p.id);
   res.json({ ok: true });
 });
 
 app.get("/api/recipes", auth, (req, res) => {
-  res.json(
-    db
-      .prepare(
-        `SELECT r.product_id, r.supply_id, r.qty_per_unit, r.optional, r.note,
-                p.name product_name, p.category, s.name supply_name, s.unit, s.avg_cost
-         FROM product_recipes r
-         JOIN products p ON p.id=r.product_id
-         JOIN supplies s ON s.id=r.supply_id
-         ORDER BY p.category, p.name, s.name`
-      )
-      .all()
-  );
+  res.json(db.prepare(`
+    SELECT r.product_id, r.supply_id, r.qty_per_unit, r.optional, r.note,
+           p.name product_name, p.category, s.name supply_name, s.unit, s.avg_cost
+    FROM product_recipes r
+    JOIN products p ON p.id=r.product_id
+    JOIN supplies s ON s.id=r.supply_id
+    ORDER BY p.category, p.name, s.name
+  `).all());
 });
 
 app.post("/api/recipes", auth, owner, (req, res) => {
@@ -406,15 +345,11 @@ app.post("/api/recipes", auth, owner, (req, res) => {
   const qty_per_unit = Number(req.body.qty_per_unit);
   const optional = req.body.optional ? 1 : 0;
   const note = (req.body.note || "").trim();
-  if (!product_id || !supply_id || !qty_per_unit || qty_per_unit <= 0) {
-    return res.status(400).json({ error: "Dados da receita inválidos." });
-  }
-  db.prepare(
-    `INSERT INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note)
-     VALUES(?,?,?,?,?)
-     ON CONFLICT(product_id,supply_id)
-     DO UPDATE SET qty_per_unit=excluded.qty_per_unit, optional=excluded.optional, note=excluded.note`
-  ).run(product_id, supply_id, qty_per_unit, optional, note);
+  if (!product_id || !supply_id || !qty_per_unit || qty_per_unit <= 0) return res.status(400).json({ error: "Dados da receita inválidos." });
+  db.prepare(`
+    INSERT INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note) VALUES(?,?,?,?,?)
+    ON CONFLICT(product_id,supply_id) DO UPDATE SET qty_per_unit=excluded.qty_per_unit, optional=excluded.optional, note=excluded.note
+  `).run(product_id, supply_id, qty_per_unit, optional, note);
   res.json({ ok: true });
 });
 
@@ -424,27 +359,18 @@ app.post("/api/recipes/bulk", auth, owner, (req, res) => {
   const qty_per_unit = Number(req.body.qty_per_unit);
   const optional = req.body.optional ? 1 : 0;
   const note = (req.body.note || "").trim();
-  if (!category || !supply_id || !qty_per_unit || qty_per_unit <= 0) {
-    return res.status(400).json({ error: "Categoria, insumo e quantidade são obrigatórios." });
-  }
+  if (!category || !supply_id || !qty_per_unit || qty_per_unit <= 0) return res.status(400).json({ error: "Categoria, insumo e quantidade são obrigatórios." });
   const targets = db.prepare("SELECT id FROM products WHERE active=1 AND category=?").all(category);
-  const stmt = db.prepare(
-    `INSERT INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note)
-     VALUES(?,?,?,?,?)
-     ON CONFLICT(product_id,supply_id)
-     DO UPDATE SET qty_per_unit=excluded.qty_per_unit, optional=excluded.optional, note=excluded.note`
-  );
-  db.transaction(() => {
-    for (const t of targets) stmt.run(t.id, supply_id, qty_per_unit, optional, note);
-  })();
+  const stmt = db.prepare(`
+    INSERT INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note) VALUES(?,?,?,?,?)
+    ON CONFLICT(product_id,supply_id) DO UPDATE SET qty_per_unit=excluded.qty_per_unit, optional=excluded.optional, note=excluded.note
+  `);
+  db.transaction(() => { for (const t of targets) stmt.run(t.id, supply_id, qty_per_unit, optional, note); })();
   res.json({ ok: true, updated: targets.length });
 });
 
 app.delete("/api/recipes/:productId/:supplyId", auth, owner, (req, res) => {
-  db.prepare("DELETE FROM product_recipes WHERE product_id=? AND supply_id=?").run(
-    req.params.productId,
-    req.params.supplyId
-  );
+  db.prepare("DELETE FROM product_recipes WHERE product_id=? AND supply_id=?").run(req.params.productId, req.params.supplyId);
   res.json({ ok: true });
 });
 
@@ -458,71 +384,42 @@ app.post("/api/sales", auth, (req, res) => {
   const note = (req.body.note || "").trim();
 
   if (!a.length) return res.status(400).json({ error: "Venda vazia" });
-  if (mode === "credit" && !customer_name) {
-    return res.status(400).json({ error: "Indique o nome do cliente para pedidos em Fiado." });
-  }
+  if (mode === "credit" && !customer_name) return res.status(400).json({ error: "Indique o nome do cliente para pedidos em Fiado." });
 
   const lines = [];
   for (const x of a) {
     const p = db.prepare("SELECT * FROM products WHERE id=? AND active=1").get(x.id);
     const qty = Number(x.qty);
-    if (!p || !Number.isInteger(qty) || qty < 1) {
-      return res.status(400).json({ error: "Produto ou quantidade inválida" });
-    }
-    if (p.track && p.stock < qty) {
-      return res.status(400).json({ error: "Stock insuficiente: " + p.name });
-    }
+    if (!p || !Number.isInteger(qty) || qty < 1) return res.status(400).json({ error: "Produto ou quantidade inválida" });
+    if (p.track && p.stock < qty) return res.status(400).json({ error: "Stock insuficiente: " + p.name });
     lines.push({ p, qty, total: p.price * qty });
   }
 
   const total = lines.reduce((v, x) => v + x.total, 0);
-  const amount_paid =
-    status === "paid" && pay === "cash" ? Number(req.body.amount_paid) || total : total;
-  const change_amount =
-    status === "paid" && pay === "cash" ? Math.max(0, amount_paid - total) : 0;
+  const amount_paid = status === "paid" && pay === "cash" ? Number(req.body.amount_paid) || total : total;
+  const change_amount = status === "paid" && pay === "cash" ? Math.max(0, amount_paid - total) : 0;
+  if (status === "paid" && pay === "cash" && req.body.amount_paid && amount_paid < total) return res.status(400).json({ error: "Valor entregue menor que o total." });
 
-  if (status === "paid" && pay === "cash" && req.body.amount_paid && amount_paid < total) {
-    return res.status(400).json({ error: "Valor entregue menor que o total." });
-  }
-
-  const recipeStmt = db.prepare(
-    `SELECT r.supply_id, r.qty_per_unit, s.avg_cost
-     FROM product_recipes r JOIN supplies s ON s.id=r.supply_id
-     WHERE r.product_id=?`
-  );
+  const recipeStmt = db.prepare("SELECT r.supply_id, r.qty_per_unit, s.avg_cost FROM product_recipes r JOIN supplies s ON s.id=r.supply_id WHERE r.product_id=?");
 
   const result = db.transaction(() => {
     const paidAt = status === "paid" ? new Date().toISOString() : null;
-    const z = db
-      .prepare(
-        "INSERT INTO sales(total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
-      )
+    const z = db.prepare("INSERT INTO sales(total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
       .run(total, 0, pay, amount_paid, change_amount, status, customer_name || null, customer_phone || null, note || null, paidAt, req.session.u.id);
-
     let cogsSum = 0;
     for (const x of lines) {
-      db.prepare("INSERT INTO items(sale_id,product_id,name,qty,price,total) VALUES(?,?,?,?,?,?)").run(
-        z.lastInsertRowid, x.p.id, x.p.name, x.qty, x.p.price, x.total
-      );
-
+      db.prepare("INSERT INTO items(sale_id,product_id,name,qty,price,total) VALUES(?,?,?,?,?,?)").run(z.lastInsertRowid, x.p.id, x.p.name, x.qty, x.p.price, x.total);
       if (x.p.track) {
         db.prepare("UPDATE products SET stock=stock-? WHERE id=?").run(x.qty, x.p.id);
-        db.prepare("INSERT INTO moves(product_id,kind,qty,note,user_name) VALUES(?,?,?,?,?)").run(
-          x.p.id, "venda", -x.qty, "Venda #" + z.lastInsertRowid, req.session.u.name
-        );
+        db.prepare("INSERT INTO moves(product_id,kind,qty,note,user_name) VALUES(?,?,?,?,?)").run(x.p.id, "venda", -x.qty, "Venda #" + z.lastInsertRowid, req.session.u.name);
       }
-
-      const recipes = recipeStmt.all(x.p.id);
-      for (const r of recipes) {
+      for (const r of recipeStmt.all(x.p.id)) {
         const used = r.qty_per_unit * x.qty;
         cogsSum += used * (r.avg_cost || 0);
         db.prepare("UPDATE supplies SET stock=stock-? WHERE id=?").run(used, r.supply_id);
-        db.prepare("INSERT INTO moves(supply_id,kind,qty,note,user_name) VALUES(?,?,?,?,?)").run(
-          r.supply_id, "consumo_receita", -used, "Venda #" + z.lastInsertRowid, req.session.u.name
-        );
+        db.prepare("INSERT INTO moves(supply_id,kind,qty,note,user_name) VALUES(?,?,?,?,?)").run(r.supply_id, "consumo_receita", -used, "Venda #" + z.lastInsertRowid, req.session.u.name);
       }
     }
-
     db.prepare("UPDATE sales SET cogs_amount=? WHERE id=?").run(cogsSum, z.lastInsertRowid);
     return { id: z.lastInsertRowid, cogs_amount: cogsSum };
   })();
@@ -531,59 +428,34 @@ app.post("/api/sales", auth, (req, res) => {
 });
 
 app.get("/api/sales", auth, (req, res) => {
-  res.json(
-    db
-      .prepare(
-        "SELECT sales.*,users.name operator FROM sales JOIN users ON users.id=sales.user_id ORDER BY sales.id DESC LIMIT 200"
-      )
-      .all()
-  );
+  res.json(db.prepare("SELECT sales.*,users.name operator FROM sales JOIN users ON users.id=sales.user_id ORDER BY sales.id DESC LIMIT 200").all());
 });
 
 app.post("/api/sales/:id/settle", auth, (req, res) => {
   const s = db.prepare("SELECT * FROM sales WHERE id=?").get(req.params.id);
   if (!s) return res.status(404).json({ error: "Pedido não encontrado." });
   if (s.status !== "pending") return res.status(400).json({ error: "Este pedido já está pago." });
-
   const allowed = ["cash", "mpesa", "emola", "card", "other"];
   const pay = allowed.includes(req.body.payment) ? req.body.payment : "cash";
   const amount_paid = pay === "cash" ? Number(req.body.amount_paid) || s.total : s.total;
   const change_amount = pay === "cash" ? Math.max(0, amount_paid - s.total) : 0;
-
-  db.prepare(
-    "UPDATE sales SET status='paid', payment=?, amount_paid=?, change_amount=?, paid_at=CURRENT_TIMESTAMP WHERE id=?"
-  ).run(pay, amount_paid, change_amount, s.id);
+  db.prepare("UPDATE sales SET status='paid', payment=?, amount_paid=?, change_amount=?, paid_at=CURRENT_TIMESTAMP WHERE id=?").run(pay, amount_paid, change_amount, s.id);
   res.json({ ok: true, change_amount });
 });
 
 app.get("/api/dashboard", auth, (req, res) => {
   const d = new Date().toISOString().slice(0, 10);
-  const v = db
-    .prepare(
-      "SELECT COUNT(*) n, COALESCE(SUM(total),0) total, COALESCE(SUM(cogs_amount),0) cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))=date(?)"
-    )
-    .get(d);
-  const pend = db
-    .prepare("SELECT COUNT(*) count, COALESCE(SUM(total),0) total FROM sales WHERE status='pending'")
-    .get();
-
+  const v = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) total, COALESCE(SUM(cogs_amount),0) cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))=date(?)").get(d);
+  const pend = db.prepare("SELECT COUNT(*) count, COALESCE(SUM(total),0) total FROM sales WHERE status='pending'").get();
   const isOwner = req.session.u.role === "owner";
-  const exp = isOwner
-    ? db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE source='cash' AND date(created)=date(?)").get(d).n
-    : 0;
-  const purchases_cash = isOwner
-    ? db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE kind='compra' AND source='cash' AND date(created)=date(?)").get(d).n
-    : 0;
-
+  const exp = isOwner ? db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE source='cash' AND date(created)=date(?)").get(d).n : 0;
+  const purchases_cash = isOwner ? db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE kind='compra' AND source='cash' AND date(created)=date(?)").get(d).n : 0;
+  const purchases_total = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE kind='compra' AND date(created)=date(?)").get(d).n;
   const lowProducts = db.prepare("SELECT name,stock,minstock FROM products WHERE track=1 AND stock<=minstock").all();
   const lowSupplies = db.prepare("SELECT name,stock,minstock,unit FROM supplies WHERE active=1 AND stock<=minstock").all();
-  const eggsUsedToday = db
-    .prepare(
-      `SELECT COALESCE(ABS(SUM(m.qty)),0) n FROM moves m
-       JOIN supplies s ON s.id=m.supply_id
-       WHERE s.name='Ovos' AND m.kind='consumo_receita' AND date(m.created)=date(?)`
-    )
-    .get(d).n;
+  const eggsUsedToday = db.prepare("SELECT COALESCE(ABS(SUM(m.qty)),0) n FROM moves m JOIN supplies s ON s.id=m.supply_id WHERE s.name='Ovos' AND m.kind='consumo_receita' AND date(m.created)=date(?)").get(d).n;
+  const stockDrinksTotal = db.prepare("SELECT COALESCE(SUM(stock),0) n FROM products WHERE active=1 AND track=1").get().n;
+  const stockSuppliesCount = db.prepare("SELECT COUNT(*) n FROM supplies WHERE active=1 AND stock>0").get().n;
 
   res.json({
     ...v,
@@ -591,44 +463,34 @@ app.get("/api/dashboard", auth, (req, res) => {
     pending_count: pend.count,
     expenses: exp,
     purchases_cash,
+    purchases_total,
     profit: v.total - exp - purchases_cash,
     eggs_used_today: eggsUsedToday,
+    stock_drinks_total: stockDrinksTotal,
+    stock_supplies_count: stockSuppliesCount,
     low: [...lowProducts, ...lowSupplies]
   });
 });
 
-app.get("/api/reports/cogs", auth, owner, (req, res) => {
+app.get("/api/reports/cogs", auth, (req, res) => {
   const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
   const sinceExpr = `-${days} days`;
-
-  const salesSum = db
-    .prepare("SELECT COALESCE(SUM(total),0) revenue, COALESCE(SUM(cogs_amount),0) recipe_cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))>=date('now',?)")
-    .get(sinceExpr);
-
-  const sharedPurchases = db
-    .prepare(
-      `SELECT s.id, s.name, s.unit, COALESCE(SUM(m.unit_cost),0) spent
-       FROM moves m JOIN supplies s ON s.id=m.supply_id
-       WHERE m.kind='compra' AND s.shared_pool=1 AND date(m.created)>=date('now',?)
-       GROUP BY s.id`
-    )
-    .all(sinceExpr);
-
+  const salesSum = db.prepare("SELECT COALESCE(SUM(total),0) revenue, COALESCE(SUM(cogs_amount),0) recipe_cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))>=date('now',?)").get(sinceExpr);
+  const sharedPurchases = db.prepare(`
+    SELECT s.id, s.name, s.unit, COALESCE(SUM(m.unit_cost),0) spent
+    FROM moves m JOIN supplies s ON s.id=m.supply_id
+    WHERE m.kind='compra' AND s.shared_pool=1 AND date(m.created)>=date('now',?)
+    GROUP BY s.id
+  `).all(sinceExpr);
   const totalSharedSpent = sharedPurchases.reduce((a, r) => a + r.spent, 0);
-  const expensesSum = db
-    .prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE date(created)>=date('now',?)")
-    .get(sinceExpr).n;
-
-  const byCategory = db
-    .prepare(
-      `SELECT p.category, COALESCE(SUM(i.qty),0) units, COALESCE(SUM(i.total),0) revenue
-       FROM items i
-       JOIN sales s ON s.id=i.sale_id
-       JOIN products p ON p.id=i.product_id
-       WHERE s.status='paid' AND date(COALESCE(s.paid_at,s.created))>=date('now',?)
-       GROUP BY p.category ORDER BY revenue DESC`
-    )
-    .all(sinceExpr);
+  const purchasesAll = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE kind='compra' AND date(created)>=date('now',?)").get(sinceExpr).n;
+  const expensesSum = db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE date(created)>=date('now',?)").get(sinceExpr).n;
+  const byCategory = db.prepare(`
+    SELECT p.category, COALESCE(SUM(i.qty),0) units, COALESCE(SUM(i.total),0) revenue
+    FROM items i JOIN sales s ON s.id=i.sale_id JOIN products p ON p.id=i.product_id
+    WHERE s.status='paid' AND date(COALESCE(s.paid_at,s.created))>=date('now',?)
+    GROUP BY p.category ORDER BY revenue DESC
+  `).all(sinceExpr);
 
   const allocatedCategories = byCategory.map((c) => {
     const share = salesSum.revenue > 0 ? c.revenue / salesSum.revenue : 0;
@@ -640,6 +502,7 @@ app.get("/api/reports/cogs", auth, owner, (req, res) => {
     days,
     revenue: salesSum.revenue,
     recipe_cogs: salesSum.recipe_cogs,
+    purchases_total: purchasesAll,
     shared_purchases_total: totalSharedSpent,
     expenses_total: expensesSum,
     estimated_net_profit: salesSum.revenue - salesSum.recipe_cogs - totalSharedSpent - expensesSum,
@@ -650,53 +513,50 @@ app.get("/api/reports/cogs", auth, owner, (req, res) => {
 
 app.post("/api/expenses", auth, owner, (req, res) => {
   const b = req.body;
-  if (!b.description || Number(b.amount) <= 0) {
-    return res.status(400).json({ error: "Descrição e valor obrigatórios" });
-  }
-  db.prepare("INSERT INTO expenses(description,amount,source,category) VALUES(?,?,?,?)").run(
-    b.description, Number(b.amount), b.source || "cash", b.category || "Operacional"
-  );
+  if (!b.description || Number(b.amount) <= 0) return res.status(400).json({ error: "Descrição e valor obrigatórios" });
+  db.prepare("INSERT INTO expenses(description,amount,source,category) VALUES(?,?,?,?)").run(b.description, Number(b.amount), b.source || "cash", b.category || "Operacional");
   res.json({ ok: true });
 });
 app.get("/api/expenses", auth, owner, (req, res) => {
   res.json(db.prepare("SELECT * FROM expenses ORDER BY id DESC LIMIT 100").all());
 });
 
+// Compras & Stock de bebidas: cria ou atualiza sempre que for compra com nome novo
 app.post("/api/stock", auth, (req, res) => {
   const b = req.body;
   let p = null;
+  const kind = b.kind || "compra";
+  const newName = (b.new_name || "").trim();
+  const newPack = (b.new_packaging || "").trim();
+  const newPrice = Number(b.new_price) || 0;
+  const cat = ["Refresco", "Água", "Sumo"].includes(b.new_category) ? b.new_category : "Refresco";
 
-  if (b.id === "__new__") {
-    const newName = (b.new_name || "").trim();
-    const newPack = (b.new_packaging || "").trim();
-    const newPrice = Number(b.new_price) || 0;
-    const cat = ["Refresco", "Água", "Sumo"].includes(b.new_category) ? b.new_category : "Refresco";
-    if (!newName || newPrice < 1) {
-      return res.status(400).json({ error: "Indique o nome e o preço da nova bebida." });
-    }
+  if (b.id === "__new__" || (kind === "compra" && newName)) {
     const fullName = newPack && !newName.includes(newPack) ? `${newName} (${newPack})` : newName;
-    const r = db
-      .prepare("INSERT INTO products(name,category,packaging,price,track,stock,minstock) VALUES(?,?,?,?,1,0,2)")
-      .run(fullName, cat, newPack, newPrice);
-    p = db.prepare("SELECT * FROM products WHERE id=?").get(r.lastInsertRowid);
+    if (!fullName) return res.status(400).json({ error: "Indique o nome da bebida." });
+    p = db.prepare("SELECT * FROM products WHERE lower(name)=lower(?)").get(fullName);
+    if (!p) {
+      if (newPrice < 1) return res.status(400).json({ error: "Indique o preço de venda da nova bebida." });
+      const r = db.prepare("INSERT INTO products(name,category,packaging,price,track,stock,minstock,active) VALUES(?,?,?,?,1,0,2,1)").run(fullName, cat, newPack, newPrice);
+      p = db.prepare("SELECT * FROM products WHERE id=?").get(r.lastInsertRowid);
+    } else {
+      db.prepare("UPDATE products SET active=1, track=1 WHERE id=?").run(p.id);
+    }
   } else {
     p = db.prepare("SELECT * FROM products WHERE id=?").get(b.id);
   }
 
   const qty = Number(b.qty);
-  if (!p || !Number.isInteger(qty) || qty < 1) {
-    return res.status(400).json({ error: "Dados inválidos" });
-  }
-  const delta = b.kind === "perda" ? -qty : qty;
+  if (!p || !Number.isInteger(qty) || qty < 1) return res.status(400).json({ error: "Dados inválidos" });
+  const delta = kind === "perda" ? -qty : qty;
   if (p.stock + delta < 0) return res.status(400).json({ error: "Stock não pode ficar negativo" });
-  const costTotal = b.kind === "compra" ? Number(b.unit_cost) || 0 : 0;
+  const costTotal = kind === "compra" ? Number(b.unit_cost) || 0 : 0;
   const source = b.source === "owner" ? "owner" : "cash";
 
   db.prepare("UPDATE products SET track=1,stock=stock+? WHERE id=?").run(delta, p.id);
-  db.prepare("INSERT INTO moves(product_id,kind,qty,unit_cost,source,note,user_name) VALUES(?,?,?,?,?,?,?)").run(
-    p.id, b.kind || "compra", delta, costTotal, source, b.note || "", req.session.u.name
-  );
-  res.json({ ok: true, product_id: p.id });
+  db.prepare("INSERT INTO moves(product_id,kind,qty,unit_cost,source,note,user_name) VALUES(?,?,?,?,?,?,?)").run(p.id, kind, delta, costTotal, source, b.note || "", req.session.u.name);
+  const updated = db.prepare("SELECT stock FROM products WHERE id=?").get(p.id);
+  res.json({ ok: true, product_id: p.id, name: p.name, cost_total: costTotal, new_stock: updated.stock });
 });
 
 app.get("/api/supplies", auth, (req, res) => {
@@ -710,28 +570,39 @@ app.post("/api/supplies", auth, (req, res) => {
   const shared_pool = req.body.shared_pool === 0 ? 0 : 1;
   if (!name) return res.status(400).json({ error: "Indique o nome do insumo." });
   try {
-    const r = db.prepare("INSERT INTO supplies(name,unit,stock,minstock,shared_pool) VALUES(?,?,0,?,?)").run(
-      name, unit, minstock, shared_pool
-    );
+    const r = db.prepare("INSERT INTO supplies(name,unit,stock,minstock,shared_pool) VALUES(?,?,0,?,?)").run(name, unit, minstock, shared_pool);
     res.json({ ok: true, id: r.lastInsertRowid });
-  } catch (e) {
+  } catch (_) {
     res.status(400).json({ error: "Este insumo já existe." });
   }
 });
 
 app.post("/api/supplies/move", auth, (req, res) => {
   const b = req.body;
-  const s = db.prepare("SELECT * FROM supplies WHERE id=?").get(b.id);
+  let s = null;
+  const kind = b.kind || "compra";
+  const newSupName = (b.new_name || "").trim();
+
+  if (b.id === "__new__" || (kind === "compra" && newSupName)) {
+    if (!newSupName) return res.status(400).json({ error: "Indique o nome do insumo." });
+    s = db.prepare("SELECT * FROM supplies WHERE lower(name)=lower(?)").get(newSupName);
+    if (!s) {
+      const r = db.prepare("INSERT INTO supplies(name,unit,stock,minstock,shared_pool,active) VALUES(?,?,0,1,1,1)").run(newSupName, (b.new_unit || "un").trim());
+      s = db.prepare("SELECT * FROM supplies WHERE id=?").get(r.lastInsertRowid);
+    } else {
+      db.prepare("UPDATE supplies SET active=1 WHERE id=?").run(s.id);
+    }
+  } else {
+    s = db.prepare("SELECT * FROM supplies WHERE id=?").get(b.id);
+  }
+
   const qty = Number(b.qty);
   if (!s || !qty || qty <= 0) return res.status(400).json({ error: "Dados de insumo inválidos." });
-
-  const kind = b.kind || "compra";
   const delta = kind === "uso" || kind === "perda" ? -qty : qty;
   if (s.stock + delta < 0) return res.status(400).json({ error: "Stock do insumo não pode ficar negativo." });
 
   const costTotal = kind === "compra" ? Number(b.unit_cost) || 0 : 0;
   const source = b.source === "owner" ? "owner" : "cash";
-
   let newAvg = s.avg_cost || 0;
   if (kind === "compra" && costTotal > 0) {
     const prevStock = Math.max(0, s.stock);
@@ -739,42 +610,27 @@ app.post("/api/supplies/move", auth, (req, res) => {
   }
 
   db.prepare("UPDATE supplies SET stock=stock+?, avg_cost=? WHERE id=?").run(delta, newAvg, s.id);
-  db.prepare("INSERT INTO moves(supply_id,kind,qty,unit_cost,source,note,user_name) VALUES(?,?,?,?,?,?,?)").run(
-    s.id, kind, delta, costTotal, source, b.note || "", req.session.u.name
-  );
-  res.json({ ok: true, avg_cost: newAvg });
+  db.prepare("INSERT INTO moves(supply_id,kind,qty,unit_cost,source,note,user_name) VALUES(?,?,?,?,?,?,?)").run(s.id, kind, delta, costTotal, source, b.note || "", req.session.u.name);
+  const updated = db.prepare("SELECT stock FROM supplies WHERE id=?").get(s.id);
+  res.json({ ok: true, id: s.id, name: s.name, cost_total: costTotal, new_stock: updated.stock, avg_cost: newAvg });
 });
 
 app.get("/api/moves", auth, (req, res) => {
-  res.json(
-    db
-      .prepare(
-        `SELECT m.*, COALESCE(p.name, s.name) item_name, COALESCE(p.packaging, s.unit) packaging
-         FROM moves m
-         LEFT JOIN products p ON p.id=m.product_id
-         LEFT JOIN supplies s ON s.id=m.supply_id
-         ORDER BY m.id DESC LIMIT 150`
-      )
-      .all()
-  );
+  res.json(db.prepare(`
+    SELECT m.*, COALESCE(p.name, s.name) item_name, COALESCE(p.packaging, s.unit) packaging
+    FROM moves m LEFT JOIN products p ON p.id=m.product_id LEFT JOIN supplies s ON s.id=m.supply_id
+    ORDER BY m.id DESC LIMIT 150
+  `).all());
 });
 
-app.get("/api/users", auth, owner, (req, res) => {
-  res.json(db.prepare("SELECT id,name,username,role,active FROM users").all());
-});
+app.get("/api/users", auth, owner, (req, res) => res.json(db.prepare("SELECT id,name,username,role,active FROM users").all()));
 app.post("/api/users", auth, owner, (req, res) => {
   const b = req.body;
-  if (!b.name || !b.username || !b.password || b.password.length < 8) {
-    return res
-      .status(400)
-      .json({ error: "Preencha os dados; senha mínima de 8 caracteres" });
-  }
+  if (!b.name || !b.username || !b.password || b.password.length < 8) return res.status(400).json({ error: "Preencha os dados; senha mínima de 8 caracteres" });
   try {
-    db.prepare("INSERT INTO users(name,username,password,role) VALUES(?,?,?,'staff')").run(
-      b.name, b.username, bcrypt.hashSync(b.password, 12)
-    );
+    db.prepare("INSERT INTO users(name,username,password,role) VALUES(?,?,?,'staff')").run(b.name, b.username, bcrypt.hashSync(b.password, 12));
     res.json({ ok: true });
-  } catch (e) {
+  } catch (_) {
     res.status(400).json({ error: "Utilizador já existe" });
   }
 });
