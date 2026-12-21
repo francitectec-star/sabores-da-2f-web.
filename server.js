@@ -26,15 +26,26 @@ CREATE TABLE IF NOT EXISTS products(
   category TEXT,
   price INTEGER,
   cost INTEGER DEFAULT 0,
+  image TEXT DEFAULT '',
   active INTEGER DEFAULT 1,
   track INTEGER DEFAULT 0,
   stock INTEGER DEFAULT 0,
   minstock INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS supplies(
+  id INTEGER PRIMARY KEY,
+  name TEXT UNIQUE,
+  unit TEXT DEFAULT 'un',
+  stock REAL DEFAULT 0,
+  minstock REAL DEFAULT 0,
+  active INTEGER DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS sales(
   id INTEGER PRIMARY KEY,
   total INTEGER,
   payment TEXT,
+  amount_paid INTEGER DEFAULT 0,
+  change_amount INTEGER DEFAULT 0,
   status TEXT DEFAULT 'paid',
   customer_name TEXT,
   customer_phone TEXT,
@@ -63,11 +74,13 @@ CREATE TABLE IF NOT EXISTS expenses(
 CREATE TABLE IF NOT EXISTS moves(
   id INTEGER PRIMARY KEY,
   product_id INTEGER,
+  supply_id INTEGER,
   kind TEXT,
-  qty INTEGER,
+  qty REAL,
   unit_cost INTEGER DEFAULT 0,
   source TEXT DEFAULT 'cash',
   note TEXT,
+  user_name TEXT,
   created TEXT DEFAULT CURRENT_TIMESTAMP
 );
 `);
@@ -77,13 +90,18 @@ const safeAlter = (sql) => {
   try { db.exec(sql); } catch (_) {}
 };
 safeAlter("ALTER TABLE products ADD COLUMN cost INTEGER DEFAULT 0");
+safeAlter("ALTER TABLE products ADD COLUMN image TEXT DEFAULT ''");
+safeAlter("ALTER TABLE sales ADD COLUMN amount_paid INTEGER DEFAULT 0");
+safeAlter("ALTER TABLE sales ADD COLUMN change_amount INTEGER DEFAULT 0");
 safeAlter("ALTER TABLE sales ADD COLUMN status TEXT DEFAULT 'paid'");
 safeAlter("ALTER TABLE sales ADD COLUMN customer_name TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN customer_phone TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN note TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN paid_at TEXT");
+safeAlter("ALTER TABLE moves ADD COLUMN supply_id INTEGER");
 safeAlter("ALTER TABLE moves ADD COLUMN unit_cost INTEGER DEFAULT 0");
 safeAlter("ALTER TABLE moves ADD COLUMN source TEXT DEFAULT 'cash'");
+safeAlter("ALTER TABLE moves ADD COLUMN user_name TEXT");
 
 // Menu oficial Sabores da 2ªF
 const menu = [
@@ -130,8 +148,25 @@ const menu = [
 ];
 
 if (!db.prepare("SELECT COUNT(*) n FROM products").get().n) {
-  const ins = db.prepare("INSERT INTO products(name,category,price) VALUES(?,?,?)");
-  db.transaction(() => menu.forEach((x) => ins.run(...x)))();
+  const ins = db.prepare("INSERT INTO products(name,category,price,track) VALUES(?,?,?,?)");
+  db.transaction(() =>
+    menu.forEach(([name, cat, price]) => ins.run(name, cat, price, cat === "Bebidas" ? 1 : 0))
+  )();
+} else {
+  // Garante que pratos preparados nunca ficam bloqueados por stock
+  db.prepare("UPDATE products SET track=0 WHERE category!='Bebidas'").run();
+}
+
+// Insumos iniciais (Saco de Batatas, Óleo, Maionese, Caldos)
+const initialSupplies = [
+  ["Saco de Batatas", "saco", 0, 2],
+  ["Óleo", "litro", 0, 5],
+  ["Maionese", "pote", 0, 2],
+  ["Caldos", "caixa", 0, 2]
+];
+if (!db.prepare("SELECT COUNT(*) n FROM supplies").get().n) {
+  const insS = db.prepare("INSERT OR IGNORE INTO supplies(name,unit,stock,minstock) VALUES(?,?,?,?)");
+  db.transaction(() => initialSupplies.forEach((s) => insS.run(...s)))();
 }
 
 if (!db.prepare("SELECT COUNT(*) n FROM users").get().n) {
@@ -144,7 +179,7 @@ if (!db.prepare("SELECT COUNT(*) n FROM users").get().n) {
 
 app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json());
+app.use(express.json({ limit: "5mb" })); // Suporta fotos em base64
 app.use(
   session({
     secret: process.env.SESSION_SECRET || "change-me-in-env",
@@ -181,16 +216,48 @@ app.post("/api/login", (req, res) => {
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get("/api/me", auth, (req, res) => res.json(req.session.u));
 
-// Produtos
+// Produtos (listar, criar novo, editar com foto)
 app.get("/api/products", auth, (req, res) => {
   res.json(db.prepare("SELECT * FROM products WHERE active=1 ORDER BY category,name").all());
 });
+
+app.post("/api/products", auth, owner, (req, res) => {
+  const b = req.body;
+  const name = (b.name || "").trim();
+  const category = (b.category || "Refeições").trim();
+  const price = Number(b.price);
+  if (!name || !price || price < 1) {
+    return res.status(400).json({ error: "Nome e preço válido são obrigatórios." });
+  }
+  const track = category === "Bebidas" || b.track ? 1 : 0;
+  const r = db
+    .prepare(
+      "INSERT INTO products(name,category,price,cost,image,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?)"
+    )
+    .run(
+      name,
+      category,
+      price,
+      Number(b.cost) || 0,
+      b.image || "",
+      track,
+      Number(b.stock) || 0,
+      Number(b.minstock) || 0
+    );
+  res.json({ ok: true, id: r.lastInsertRowid });
+});
+
 app.patch("/api/products/:id", auth, owner, (req, res) => {
   const p = db.prepare("SELECT * FROM products WHERE id=?").get(req.params.id);
   if (!p) return res.status(404).json({ error: "Produto não encontrado" });
   const b = req.body;
-  db.prepare("UPDATE products SET price=?,track=?,stock=?,minstock=? WHERE id=?").run(
+  db.prepare(
+    "UPDATE products SET name=?,category=?,price=?,image=?,track=?,stock=?,minstock=? WHERE id=?"
+  ).run(
+    b.name ?? p.name,
+    b.category ?? p.category,
     b.price ?? p.price,
+    b.image === undefined ? p.image : b.image,
     b.track === undefined ? p.track : b.track ? 1 : 0,
     b.stock ?? p.stock,
     b.minstock ?? p.minstock,
@@ -199,7 +266,7 @@ app.patch("/api/products/:id", auth, owner, (req, res) => {
   res.json({ ok: true });
 });
 
-// Vendas (Pago na Hora ou Fiado / Pagar Depois)
+// Vendas (Pago na Hora ou Fiado / Pagar Depois + Cálculo de Troco)
 app.post("/api/sales", auth, (req, res) => {
   const a = req.body.items || [];
   const mode = req.body.mode === "credit" ? "credit" : "paid";
@@ -221,6 +288,7 @@ app.post("/api/sales", auth, (req, res) => {
     if (!p || !Number.isInteger(qty) || qty < 1) {
       return res.status(400).json({ error: "Produto ou quantidade inválida" });
     }
+    // Só valida stock se o produto tiver controlo ativo (Bebidas)
     if (p.track && p.stock < qty) {
       return res.status(400).json({ error: "Stock insuficiente: " + p.name });
     }
@@ -228,13 +296,33 @@ app.post("/api/sales", auth, (req, res) => {
   }
 
   const total = lines.reduce((v, x) => v + x.total, 0);
+  const amount_paid =
+    status === "paid" && pay === "cash" ? Number(req.body.amount_paid) || total : total;
+  const change_amount =
+    status === "paid" && pay === "cash" ? Math.max(0, amount_paid - total) : 0;
+
+  if (status === "paid" && pay === "cash" && req.body.amount_paid && amount_paid < total) {
+    return res.status(400).json({ error: "Valor entregue menor que o total." });
+  }
+
   const id = db.transaction(() => {
     const paidAt = status === "paid" ? new Date().toISOString() : null;
     const z = db
       .prepare(
-        "INSERT INTO sales(total,payment,status,customer_name,customer_phone,note,paid_at,user_id) VALUES(?,?,?,?,?,?,?,?)"
+        "INSERT INTO sales(total,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id) VALUES(?,?,?,?,?,?,?,?,?,?)"
       )
-      .run(total, pay, status, customer_name || null, customer_phone || null, note || null, paidAt, req.session.u.id);
+      .run(
+        total,
+        pay,
+        amount_paid,
+        change_amount,
+        status,
+        customer_name || null,
+        customer_phone || null,
+        note || null,
+        paidAt,
+        req.session.u.id
+      );
 
     for (const x of lines) {
       db.prepare(
@@ -243,18 +331,19 @@ app.post("/api/sales", auth, (req, res) => {
 
       if (x.p.track) {
         db.prepare("UPDATE products SET stock=stock-? WHERE id=?").run(x.qty, x.p.id);
-        db.prepare("INSERT INTO moves(product_id,kind,qty,note) VALUES(?,?,?,?)").run(
+        db.prepare("INSERT INTO moves(product_id,kind,qty,note,user_name) VALUES(?,?,?,?,?)").run(
           x.p.id,
           "venda",
           -x.qty,
-          "Venda #" + z.lastInsertRowid
+          "Venda #" + z.lastInsertRowid,
+          req.session.u.name
         );
       }
     }
     return z.lastInsertRowid;
   })();
 
-  res.json({ id, total, status });
+  res.json({ id, total, amount_paid, change_amount, status });
 });
 
 app.get("/api/sales", auth, (req, res) => {
@@ -288,10 +377,13 @@ app.post("/api/sales/:id/settle", auth, (req, res) => {
 
   const allowed = ["cash", "mpesa", "emola", "card", "other"];
   const pay = allowed.includes(req.body.payment) ? req.body.payment : "cash";
+  const amount_paid = pay === "cash" ? Number(req.body.amount_paid) || s.total : s.total;
+  const change_amount = pay === "cash" ? Math.max(0, amount_paid - s.total) : 0;
+
   db.prepare(
-    "UPDATE sales SET status='paid', payment=?, paid_at=CURRENT_TIMESTAMP WHERE id=?"
-  ).run(pay, s.id);
-  res.json({ ok: true });
+    "UPDATE sales SET status='paid', payment=?, amount_paid=?, change_amount=?, paid_at=CURRENT_TIMESTAMP WHERE id=?"
+  ).run(pay, amount_paid, change_amount, s.id);
+  res.json({ ok: true, change_amount });
 });
 
 // Painel & Lucros
@@ -323,13 +415,12 @@ app.get("/api/dashboard", auth, (req, res) => {
         )
         .get(d).n
     : 0;
-  const low = isOwner
-    ? db
-        .prepare(
-          "SELECT name,stock,minstock FROM products WHERE track=1 AND stock<=minstock"
-        )
-        .all()
-    : [];
+  const lowProducts = db
+    .prepare("SELECT name,stock,minstock FROM products WHERE track=1 AND stock<=minstock")
+    .all();
+  const lowSupplies = db
+    .prepare("SELECT name,stock,minstock,unit FROM supplies WHERE active=1 AND stock<=minstock")
+    .all();
 
   res.json({
     ...v,
@@ -338,7 +429,7 @@ app.get("/api/dashboard", auth, (req, res) => {
     expenses: exp,
     purchases_cash,
     profit: v.total - exp - purchases_cash,
-    low
+    low: [...lowProducts, ...lowSupplies]
   });
 });
 
@@ -357,8 +448,8 @@ app.get("/api/expenses", auth, owner, (req, res) => {
   res.json(db.prepare("SELECT * FROM expenses ORDER BY id DESC LIMIT 100").all());
 });
 
-// Compras & Stock
-app.post("/api/stock", auth, owner, (req, res) => {
+// Compras & Stock de Bebidas (aberto a funcionários)
+app.post("/api/stock", auth, (req, res) => {
   const b = req.body;
   const p = db.prepare("SELECT * FROM products WHERE id=?").get(b.id);
   const qty = Number(b.qty);
@@ -374,9 +465,65 @@ app.post("/api/stock", auth, owner, (req, res) => {
 
   db.prepare("UPDATE products SET track=1,stock=stock+? WHERE id=?").run(delta, p.id);
   db.prepare(
-    "INSERT INTO moves(product_id,kind,qty,unit_cost,source,note) VALUES(?,?,?,?,?,?)"
-  ).run(p.id, b.kind, delta, costTotal, source, b.note || "");
+    "INSERT INTO moves(product_id,kind,qty,unit_cost,source,note,user_name) VALUES(?,?,?,?,?,?,?)"
+  ).run(p.id, b.kind || "compra", delta, costTotal, source, b.note || "", req.session.u.name);
   res.json({ ok: true });
+});
+
+// Insumos (Saco de Batatas, Óleo, Maionese, Caldos) - aberto a funcionários
+app.get("/api/supplies", auth, (req, res) => {
+  res.json(db.prepare("SELECT * FROM supplies WHERE active=1 ORDER BY name").all());
+});
+
+app.post("/api/supplies", auth, (req, res) => {
+  const name = (req.body.name || "").trim();
+  const unit = (req.body.unit || "un").trim();
+  const minstock = Number(req.body.minstock) || 0;
+  if (!name) return res.status(400).json({ error: "Indique o nome do insumo." });
+  try {
+    const r = db
+      .prepare("INSERT INTO supplies(name,unit,stock,minstock) VALUES(?,?,0,?)")
+      .run(name, unit, minstock);
+    res.json({ ok: true, id: r.lastInsertRowid });
+  } catch (e) {
+    res.status(400).json({ error: "Este insumo já existe." });
+  }
+});
+
+app.post("/api/supplies/move", auth, (req, res) => {
+  const b = req.body;
+  const s = db.prepare("SELECT * FROM supplies WHERE id=?").get(b.id);
+  const qty = Number(b.qty);
+  if (!s || !qty || qty <= 0) {
+    return res.status(400).json({ error: "Dados de insumo inválidos." });
+  }
+  const delta = b.kind === "uso" || b.kind === "perda" ? -qty : qty;
+  if (s.stock + delta < 0) {
+    return res.status(400).json({ error: "Stock do insumo não pode ficar negativo." });
+  }
+  const costTotal = b.kind === "compra" ? Number(b.unit_cost) || 0 : 0;
+  const source = b.source === "owner" ? "owner" : "cash";
+
+  db.prepare("UPDATE supplies SET stock=stock+? WHERE id=?").run(delta, s.id);
+  db.prepare(
+    "INSERT INTO moves(supply_id,kind,qty,unit_cost,source,note,user_name) VALUES(?,?,?,?,?,?,?)"
+  ).run(s.id, b.kind || "compra", delta, costTotal, source, b.note || "", req.session.u.name);
+  res.json({ ok: true });
+});
+
+// Histórico de movimentos (compras e entradas)
+app.get("/api/moves", auth, (req, res) => {
+  res.json(
+    db
+      .prepare(
+        `SELECT m.*, COALESCE(p.name, s.name) item_name
+         FROM moves m
+         LEFT JOIN products p ON p.id=m.product_id
+         LEFT JOIN supplies s ON s.id=m.supply_id
+         ORDER BY m.id DESC LIMIT 100`
+      )
+      .all()
+  );
 });
 
 // Utilizadores
