@@ -10,7 +10,6 @@ const app = express();
 const db = new DB("sabores2f.sqlite");
 db.pragma("journal_mode=WAL");
 
-// Tabelas base
 db.exec(`
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY,
@@ -24,6 +23,7 @@ CREATE TABLE IF NOT EXISTS products(
   id INTEGER PRIMARY KEY,
   name TEXT,
   category TEXT,
+  packaging TEXT DEFAULT '',
   price INTEGER,
   cost INTEGER DEFAULT 0,
   image TEXT DEFAULT '',
@@ -85,10 +85,10 @@ CREATE TABLE IF NOT EXISTS moves(
 );
 `);
 
-// Migrações seguras caso já exista um sabores2f.sqlite antigo
 const safeAlter = (sql) => {
   try { db.exec(sql); } catch (_) {}
 };
+safeAlter("ALTER TABLE products ADD COLUMN packaging TEXT DEFAULT ''");
 safeAlter("ALTER TABLE products ADD COLUMN cost INTEGER DEFAULT 0");
 safeAlter("ALTER TABLE products ADD COLUMN image TEXT DEFAULT ''");
 safeAlter("ALTER TABLE sales ADD COLUMN amount_paid INTEGER DEFAULT 0");
@@ -103,61 +103,89 @@ safeAlter("ALTER TABLE moves ADD COLUMN unit_cost INTEGER DEFAULT 0");
 safeAlter("ALTER TABLE moves ADD COLUMN source TEXT DEFAULT 'cash'");
 safeAlter("ALTER TABLE moves ADD COLUMN user_name TEXT");
 
-// Menu oficial Sabores da 2ªF
-const menu = [
-  ["Hambúrguer Simples", "Hambúrgueres", 100],
-  ["Hambúrguer com Queijo", "Hambúrgueres", 130],
-  ["Hambúrguer Completo", "Hambúrgueres", 160],
-  ["Completo com Batata", "Hambúrgueres", 200],
-  ["Hambúrguer Duplo com Batata", "Hambúrgueres", 250],
-  ["Hambúrguer da Casa (Especial)", "Hambúrgueres", 280],
-  ["Tosta de Queijo", "Tostas", 60],
-  ["Tosta de Fiambre (Palone)", "Tostas", 65],
-  ["Tosta de Queijo e Fiambre", "Tostas", 70],
-  ["Tosta de Rachel e Queijo", "Tostas", 80],
-  ["Tosta Completa", "Tostas", 100],
-  ["Tosta Completa com Batata", "Tostas", 130],
-  ["Prego Tradicional", "Prego no Pão", 200],
-  ["Prego com Batata", "Prego no Pão", 250],
-  ["Prego Especial", "Prego no Pão", 280],
-  ["Sandes Simples", "Sandes", 50],
-  ["Sandes com Queijo", "Sandes", 70],
-  ["Sandes Completa", "Sandes", 85],
-  ["Sandes Especial", "Sandes", 90],
-  ["Batata Frita Pequena", "Batata Frita", 75],
-  ["Batata Frita Grande", "Batata Frita", 100],
-  ["Asinhas 4 unidades com Batata", "Asinhas de Frango", 150],
-  ["Asinhas 6 unidades com Batata", "Asinhas de Frango", 180],
-  ["Asinhas 10 unidades com Batata e Refresco", "Asinhas de Frango", 250],
-  ["Feijoada com Arroz", "Refeições", 180],
-  ["Lasanha", "Refeições", 500],
-  ["Guisado de Vaca com Arroz", "Refeições", 200],
-  ["Dose de Frango com Batata e Salada", "Refeições", 200],
-  ["Carne de Porco com Batata e Salada", "Refeições", 250],
-  ["Sopa de Feijão", "Sopas", 50],
-  ["Sopa de Legumes", "Sopas", 50],
-  ["Refresco Pequeno", "Bebidas", 25],
-  ["Refresco em Lata (330 ml)", "Bebidas", 60],
-  ["Sumo Cappy (350 ml)", "Bebidas", 35],
-  ["Sumo Cappy em Lata", "Bebidas", 80],
-  ["Sumo Compal (500 ml)", "Bebidas", 60],
-  ["Água (500 ml)", "Bebidas", 25],
-  ["Água (1,5 L)", "Bebidas", 50],
-  ["2 L de Refresco", "Bebidas", 120],
-  ["Sumo Compal 1 L", "Bebidas", 120]
+const drinkBrands = [
+  "Coca-Cola",
+  "Fanta Laranja",
+  "Fanta Uva",
+  "Fanta Ananás",
+  "Fanta Maçã",
+  "Sprite",
+  "Sparletta"
+];
+const drinkPacks = [
+  ["Garrafa de vidro", 50],
+  ["Garrafa plástica pequena", 40],
+  ["Lata", 60],
+  ["1,5 L", 100],
+  ["2 L", 120]
+];
+
+const drinkCatalog = [];
+for (const brand of drinkBrands) {
+  for (const [pack, price] of drinkPacks) {
+    drinkCatalog.push([`${brand} (${pack})`, "Refresco", pack, price, 1]);
+  }
+}
+drinkCatalog.push(
+  ["Água (Pequena)", "Água", "Pequena", 25, 1],
+  ["Água (1,5 L)", "Água", "1,5 L", 50, 1],
+  ["Água (2 L)", "Água", "2 L", 65, 1],
+  ["Compal (Pequeno)", "Sumo", "Pequeno", 60, 1],
+  ["Compal (Grande)", "Sumo", "Grande", 120, 1],
+  ["Cappy Manga (Pequeno)", "Sumo", "Pequeno", 35, 1],
+  ["Cappy Manga (1 L)", "Sumo", "1 L", 90, 1],
+  ["Cappy Goiaba (Pequeno)", "Sumo", "Pequeno", 35, 1],
+  ["Cappy Goiaba (1 L)", "Sumo", "1 L", 90, 1]
+);
+
+const dishMenu = [
+  ["Hambúrguer Simples", "Hambúrgueres", "", 100],
+  ["Hambúrguer com Queijo", "Hambúrgueres", "", 130],
+  ["Hambúrguer Completo", "Hambúrgueres", "", 160],
+  ["Completo com Batata", "Hambúrgueres", "", 200],
+  ["Hambúrguer Duplo com Batata", "Hambúrgueres", "", 250],
+  ["Hambúrguer da Casa (Especial)", "Hambúrgueres", "", 280],
+  ["Tosta de Queijo", "Tostas", "", 60],
+  ["Tosta de Fiambre (Palone)", "Tostas", "", 65],
+  ["Tosta de Queijo e Fiambre", "Tostas", "", 70],
+  ["Tosta de Rachel e Queijo", "Tostas", "", 80],
+  ["Tosta Completa", "Tostas", "", 100],
+  ["Tosta Completa com Batata", "Tostas", "", 130],
+  ["Prego Tradicional", "Prego no Pão", "", 200],
+  ["Prego com Batata", "Prego no Pão", "", 250],
+  ["Prego Especial", "Prego no Pão", "", 280],
+  ["Sandes Simples", "Sandes", "", 50],
+  ["Sandes com Queijo", "Sandes", "", 70],
+  ["Sandes Completa", "Sandes", "", 85],
+  ["Sandes Especial", "Sandes", "", 90],
+  ["Batata Frita Pequena", "Batata Frita", "", 75],
+  ["Batata Frita Grande", "Batata Frita", "", 100],
+  ["Asinhas 4 unidades com Batata", "Asinhas de Frango", "", 150],
+  ["Asinhas 6 unidades com Batata", "Asinhas de Frango", "", 180],
+  ["Asinhas 10 unidades com Batata e Refresco", "Asinhas de Frango", "", 250],
+  ["Feijoada com Arroz", "Refeições", "", 180],
+  ["Lasanha", "Refeições", "", 500],
+  ["Guisado de Vaca com Arroz", "Refeições", "", 200],
+  ["Dose de Frango com Batata e Salada", "Refeições", "", 200],
+  ["Carne de Porco com Batata e Salada", "Refeições", "", 250],
+  ["Sopa de Feijão", "Sopas", "", 50],
+  ["Sopa de Legumes", "Sopas", "", 50]
 ];
 
 if (!db.prepare("SELECT COUNT(*) n FROM products").get().n) {
-  const ins = db.prepare("INSERT INTO products(name,category,price,track) VALUES(?,?,?,?)");
-  db.transaction(() =>
-    menu.forEach(([name, cat, price]) => ins.run(name, cat, price, cat === "Bebidas" ? 1 : 0))
-  )();
+  const ins = db.prepare(
+    "INSERT INTO products(name,category,packaging,price,track) VALUES(?,?,?,?,?)"
+  );
+  db.transaction(() => {
+    drinkCatalog.forEach((row) => ins.run(...row));
+    dishMenu.forEach(([name, cat, pack, price]) => ins.run(name, cat, pack, price, 0));
+  })();
 } else {
-  // Garante que pratos preparados nunca ficam bloqueados por stock
-  db.prepare("UPDATE products SET track=0 WHERE category!='Bebidas'").run();
+  db.prepare(
+    "UPDATE products SET track=0 WHERE category NOT IN ('Refresco','Água','Sumo','Bebidas')"
+  ).run();
 }
 
-// Insumos iniciais (Saco de Batatas, Óleo, Maionese, Caldos)
 const initialSupplies = [
   ["Saco de Batatas", "saco", 0, 2],
   ["Óleo", "litro", 0, 5],
@@ -179,7 +207,7 @@ if (!db.prepare("SELECT COUNT(*) n FROM users").get().n) {
 
 app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: "5mb" })); // Suporta fotos em base64
+app.use(express.json({ limit: "5mb" }));
 app.use(
   session({
     secret: process.env.SESSION_SECRET || "change-me-in-env",
@@ -202,7 +230,6 @@ const owner = (req, res, next) =>
     ? next()
     : res.status(403).json({ error: "Acesso reservado ao proprietário." });
 
-// Autenticação
 app.post("/api/login", (req, res) => {
   const u = db
     .prepare("SELECT * FROM users WHERE username=? AND active=1")
@@ -216,7 +243,6 @@ app.post("/api/login", (req, res) => {
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get("/api/me", auth, (req, res) => res.json(req.session.u));
 
-// Produtos (listar, criar novo, editar com foto)
 app.get("/api/products", auth, (req, res) => {
   res.json(db.prepare("SELECT * FROM products WHERE active=1 ORDER BY category,name").all());
 });
@@ -225,18 +251,21 @@ app.post("/api/products", auth, owner, (req, res) => {
   const b = req.body;
   const name = (b.name || "").trim();
   const category = (b.category || "Refeições").trim();
+  const packaging = (b.packaging || "").trim();
   const price = Number(b.price);
   if (!name || !price || price < 1) {
     return res.status(400).json({ error: "Nome e preço válido são obrigatórios." });
   }
-  const track = category === "Bebidas" || b.track ? 1 : 0;
+  const isDrink = ["Refresco", "Água", "Sumo", "Bebidas"].includes(category);
+  const track = isDrink || b.track ? 1 : 0;
   const r = db
     .prepare(
-      "INSERT INTO products(name,category,price,cost,image,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?)"
+      "INSERT INTO products(name,category,packaging,price,cost,image,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?,?)"
     )
     .run(
       name,
       category,
+      packaging,
       price,
       Number(b.cost) || 0,
       b.image || "",
@@ -252,10 +281,11 @@ app.patch("/api/products/:id", auth, owner, (req, res) => {
   if (!p) return res.status(404).json({ error: "Produto não encontrado" });
   const b = req.body;
   db.prepare(
-    "UPDATE products SET name=?,category=?,price=?,image=?,track=?,stock=?,minstock=? WHERE id=?"
+    "UPDATE products SET name=?,category=?,packaging=?,price=?,image=?,track=?,stock=?,minstock=? WHERE id=?"
   ).run(
     b.name ?? p.name,
     b.category ?? p.category,
+    b.packaging ?? p.packaging,
     b.price ?? p.price,
     b.image === undefined ? p.image : b.image,
     b.track === undefined ? p.track : b.track ? 1 : 0,
@@ -266,7 +296,6 @@ app.patch("/api/products/:id", auth, owner, (req, res) => {
   res.json({ ok: true });
 });
 
-// Vendas (Pago na Hora ou Fiado / Pagar Depois + Cálculo de Troco)
 app.post("/api/sales", auth, (req, res) => {
   const a = req.body.items || [];
   const mode = req.body.mode === "credit" ? "credit" : "paid";
@@ -288,7 +317,6 @@ app.post("/api/sales", auth, (req, res) => {
     if (!p || !Number.isInteger(qty) || qty < 1) {
       return res.status(400).json({ error: "Produto ou quantidade inválida" });
     }
-    // Só valida stock se o produto tiver controlo ativo (Bebidas)
     if (p.track && p.stock < qty) {
       return res.status(400).json({ error: "Stock insuficiente: " + p.name });
     }
@@ -386,7 +414,6 @@ app.post("/api/sales/:id/settle", auth, (req, res) => {
   res.json({ ok: true, change_amount });
 });
 
-// Painel & Lucros
 app.get("/api/dashboard", auth, (req, res) => {
   const d = new Date().toISOString().slice(0, 10);
   const v = db
@@ -433,7 +460,6 @@ app.get("/api/dashboard", auth, (req, res) => {
   });
 });
 
-// Despesas
 app.post("/api/expenses", auth, owner, (req, res) => {
   const b = req.body;
   if (!b.description || Number(b.amount) <= 0) {
@@ -448,10 +474,30 @@ app.get("/api/expenses", auth, owner, (req, res) => {
   res.json(db.prepare("SELECT * FROM expenses ORDER BY id DESC LIMIT 100").all());
 });
 
-// Compras & Stock de Bebidas (aberto a funcionários)
+// Compras & Stock de bebidas (permite criar bebida nova na hora)
 app.post("/api/stock", auth, (req, res) => {
   const b = req.body;
-  const p = db.prepare("SELECT * FROM products WHERE id=?").get(b.id);
+  let p = null;
+
+  if (b.id === "__new__") {
+    const newName = (b.new_name || "").trim();
+    const newPack = (b.new_packaging || "").trim();
+    const newPrice = Number(b.new_price) || 0;
+    const cat = ["Refresco", "Água", "Sumo"].includes(b.new_category) ? b.new_category : "Refresco";
+    if (!newName || newPrice < 1) {
+      return res.status(400).json({ error: "Indique o nome e o preço da nova bebida." });
+    }
+    const fullName = newPack && !newName.includes(newPack) ? `${newName} (${newPack})` : newName;
+    const r = db
+      .prepare(
+        "INSERT INTO products(name,category,packaging,price,track,stock,minstock) VALUES(?,?,?,?,1,0,2)"
+      )
+      .run(fullName, cat, newPack, newPrice);
+    p = db.prepare("SELECT * FROM products WHERE id=?").get(r.lastInsertRowid);
+  } else {
+    p = db.prepare("SELECT * FROM products WHERE id=?").get(b.id);
+  }
+
   const qty = Number(b.qty);
   if (!p || !Number.isInteger(qty) || qty < 1) {
     return res.status(400).json({ error: "Dados inválidos" });
@@ -467,10 +513,9 @@ app.post("/api/stock", auth, (req, res) => {
   db.prepare(
     "INSERT INTO moves(product_id,kind,qty,unit_cost,source,note,user_name) VALUES(?,?,?,?,?,?,?)"
   ).run(p.id, b.kind || "compra", delta, costTotal, source, b.note || "", req.session.u.name);
-  res.json({ ok: true });
+  res.json({ ok: true, product_id: p.id });
 });
 
-// Insumos (Saco de Batatas, Óleo, Maionese, Caldos) - aberto a funcionários
 app.get("/api/supplies", auth, (req, res) => {
   res.json(db.prepare("SELECT * FROM supplies WHERE active=1 ORDER BY name").all());
 });
@@ -511,12 +556,11 @@ app.post("/api/supplies/move", auth, (req, res) => {
   res.json({ ok: true });
 });
 
-// Histórico de movimentos (compras e entradas)
 app.get("/api/moves", auth, (req, res) => {
   res.json(
     db
       .prepare(
-        `SELECT m.*, COALESCE(p.name, s.name) item_name
+        `SELECT m.*, COALESCE(p.name, s.name) item_name, COALESCE(p.packaging, s.unit) packaging
          FROM moves m
          LEFT JOIN products p ON p.id=m.product_id
          LEFT JOIN supplies s ON s.id=m.supply_id
@@ -526,7 +570,6 @@ app.get("/api/moves", auth, (req, res) => {
   );
 });
 
-// Utilizadores
 app.get("/api/users", auth, owner, (req, res) => {
   res.json(db.prepare("SELECT id,name,username,role,active FROM users").all());
 });
