@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS product_recipes(
   product_id INTEGER,
   supply_id INTEGER,
   qty_per_unit REAL DEFAULT 1,
+  optional INTEGER DEFAULT 0,
+  note TEXT DEFAULT '',
   PRIMARY KEY (product_id, supply_id)
 );
 CREATE TABLE IF NOT EXISTS sales(
@@ -106,6 +108,8 @@ safeAlter("ALTER TABLE products ADD COLUMN cost INTEGER DEFAULT 0");
 safeAlter("ALTER TABLE products ADD COLUMN image TEXT DEFAULT ''");
 safeAlter("ALTER TABLE supplies ADD COLUMN avg_cost REAL DEFAULT 0");
 safeAlter("ALTER TABLE supplies ADD COLUMN shared_pool INTEGER DEFAULT 0");
+safeAlter("ALTER TABLE product_recipes ADD COLUMN optional INTEGER DEFAULT 0");
+safeAlter("ALTER TABLE product_recipes ADD COLUMN note TEXT DEFAULT ''");
 safeAlter("ALTER TABLE sales ADD COLUMN cogs_amount REAL DEFAULT 0");
 safeAlter("ALTER TABLE sales ADD COLUMN amount_paid INTEGER DEFAULT 0");
 safeAlter("ALTER TABLE sales ADD COLUMN change_amount INTEGER DEFAULT 0");
@@ -214,7 +218,6 @@ const insS = db.prepare(
 );
 db.transaction(() => initialSupplies.forEach((s) => insS.run(...s)))();
 
-// Receita base: 1 ovo em Tostas, Hambúrgueres, Sandes e Pregos (apenas se ainda não houver receitas)
 if (!db.prepare("SELECT COUNT(*) n FROM product_recipes").get().n) {
   const egg = db.prepare("SELECT id FROM supplies WHERE name='Ovos'").get();
   if (egg) {
@@ -224,7 +227,7 @@ if (!db.prepare("SELECT COUNT(*) n FROM product_recipes").get().n) {
       )
       .all();
     const insR = db.prepare(
-      "INSERT OR IGNORE INTO product_recipes(product_id,supply_id,qty_per_unit) VALUES(?,?,1)"
+      "INSERT OR IGNORE INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note) VALUES(?,?,1,0,'')"
     );
     db.transaction(() => eggDishes.forEach((d) => insR.run(d.id, egg.id)))();
   }
@@ -301,7 +304,6 @@ app.post("/api/login", (req, res) => {
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get("/api/me", auth, (req, res) => res.json(req.session.u));
 
-// Backup & Restauro
 app.get("/api/backup", auth, owner, (req, res) => {
   const payload = buildBackupPayload();
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
@@ -322,8 +324,8 @@ app.post("/api/restore", auth, owner, (req, res) => {
     const insSup = db.prepare("INSERT INTO supplies(id,name,unit,stock,minstock,avg_cost,shared_pool,active) VALUES(?,?,?,?,?,?,?,?)");
     for (const s of b.supplies || []) insSup.run(s.id, s.name, s.unit || "un", s.stock ?? 0, s.minstock ?? 0, s.avg_cost ?? 0, s.shared_pool ?? 0, s.active ?? 1);
 
-    const insR = db.prepare("INSERT INTO product_recipes(product_id,supply_id,qty_per_unit) VALUES(?,?,?)");
-    for (const r of b.product_recipes || []) insR.run(r.product_id, r.supply_id, r.qty_per_unit ?? 1);
+    const insR = db.prepare("INSERT INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note) VALUES(?,?,?,?,?)");
+    for (const r of b.product_recipes || []) insR.run(r.product_id, r.supply_id, r.qty_per_unit ?? 1, r.optional ?? 0, r.note || "");
 
     const insSa = db.prepare("INSERT INTO sales(id,total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const s of b.sales || []) insSa.run(s.id, s.total, s.cogs_amount ?? 0, s.payment, s.amount_paid ?? 0, s.change_amount ?? 0, s.status, s.customer_name, s.customer_phone, s.note, s.paid_at, s.user_id, s.created);
@@ -340,7 +342,6 @@ app.post("/api/restore", auth, owner, (req, res) => {
   res.json({ ok: true });
 });
 
-// Produtos & Receitas
 app.get("/api/products", auth, (req, res) => {
   res.json(db.prepare("SELECT * FROM products WHERE active=1 ORDER BY category,name").all());
 });
@@ -388,11 +389,12 @@ app.get("/api/recipes", auth, (req, res) => {
   res.json(
     db
       .prepare(
-        `SELECT r.product_id, r.supply_id, r.qty_per_unit, p.name product_name, p.category, s.name supply_name, s.unit
+        `SELECT r.product_id, r.supply_id, r.qty_per_unit, r.optional, r.note,
+                p.name product_name, p.category, s.name supply_name, s.unit, s.avg_cost
          FROM product_recipes r
          JOIN products p ON p.id=r.product_id
          JOIN supplies s ON s.id=r.supply_id
-         ORDER BY p.name, s.name`
+         ORDER BY p.category, p.name, s.name`
       )
       .all()
   );
@@ -402,13 +404,40 @@ app.post("/api/recipes", auth, owner, (req, res) => {
   const product_id = Number(req.body.product_id);
   const supply_id = Number(req.body.supply_id);
   const qty_per_unit = Number(req.body.qty_per_unit);
+  const optional = req.body.optional ? 1 : 0;
+  const note = (req.body.note || "").trim();
   if (!product_id || !supply_id || !qty_per_unit || qty_per_unit <= 0) {
     return res.status(400).json({ error: "Dados da receita inválidos." });
   }
   db.prepare(
-    "INSERT INTO product_recipes(product_id,supply_id,qty_per_unit) VALUES(?,?,?) ON CONFLICT(product_id,supply_id) DO UPDATE SET qty_per_unit=excluded.qty_per_unit"
-  ).run(product_id, supply_id, qty_per_unit);
+    `INSERT INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note)
+     VALUES(?,?,?,?,?)
+     ON CONFLICT(product_id,supply_id)
+     DO UPDATE SET qty_per_unit=excluded.qty_per_unit, optional=excluded.optional, note=excluded.note`
+  ).run(product_id, supply_id, qty_per_unit, optional, note);
   res.json({ ok: true });
+});
+
+app.post("/api/recipes/bulk", auth, owner, (req, res) => {
+  const category = (req.body.category || "").trim();
+  const supply_id = Number(req.body.supply_id);
+  const qty_per_unit = Number(req.body.qty_per_unit);
+  const optional = req.body.optional ? 1 : 0;
+  const note = (req.body.note || "").trim();
+  if (!category || !supply_id || !qty_per_unit || qty_per_unit <= 0) {
+    return res.status(400).json({ error: "Categoria, insumo e quantidade são obrigatórios." });
+  }
+  const targets = db.prepare("SELECT id FROM products WHERE active=1 AND category=?").all(category);
+  const stmt = db.prepare(
+    `INSERT INTO product_recipes(product_id,supply_id,qty_per_unit,optional,note)
+     VALUES(?,?,?,?,?)
+     ON CONFLICT(product_id,supply_id)
+     DO UPDATE SET qty_per_unit=excluded.qty_per_unit, optional=excluded.optional, note=excluded.note`
+  );
+  db.transaction(() => {
+    for (const t of targets) stmt.run(t.id, supply_id, qty_per_unit, optional, note);
+  })();
+  res.json({ ok: true, updated: targets.length });
 });
 
 app.delete("/api/recipes/:productId/:supplyId", auth, owner, (req, res) => {
@@ -419,7 +448,6 @@ app.delete("/api/recipes/:productId/:supplyId", auth, owner, (req, res) => {
   res.json({ ok: true });
 });
 
-// Vendas (desconta bebidas + receitas de insumos como ovos)
 app.post("/api/sales", auth, (req, res) => {
   const a = req.body.items || [];
   const mode = req.body.mode === "credit" ? "credit" : "paid";
@@ -569,7 +597,6 @@ app.get("/api/dashboard", auth, (req, res) => {
   });
 });
 
-// Relatório de rateio de consumíveis partilhados (período: ?days=7 ou ?days=30)
 app.get("/api/reports/cogs", auth, owner, (req, res) => {
   const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
   const sinceExpr = `-${days} days`;
@@ -621,7 +648,6 @@ app.get("/api/reports/cogs", auth, owner, (req, res) => {
   });
 });
 
-// Despesas
 app.post("/api/expenses", auth, owner, (req, res) => {
   const b = req.body;
   if (!b.description || Number(b.amount) <= 0) {
@@ -636,7 +662,6 @@ app.get("/api/expenses", auth, owner, (req, res) => {
   res.json(db.prepare("SELECT * FROM expenses ORDER BY id DESC LIMIT 100").all());
 });
 
-// Compras & Stock de bebidas (permite criar bebida nova na hora)
 app.post("/api/stock", auth, (req, res) => {
   const b = req.body;
   let p = null;
@@ -674,7 +699,6 @@ app.post("/api/stock", auth, (req, res) => {
   res.json({ ok: true, product_id: p.id });
 });
 
-// Insumos + Custo Médio Ponderado
 app.get("/api/supplies", auth, (req, res) => {
   res.json(db.prepare("SELECT * FROM supplies WHERE active=1 ORDER BY name").all());
 });
@@ -741,7 +765,9 @@ app.get("/api/users", auth, owner, (req, res) => {
 app.post("/api/users", auth, owner, (req, res) => {
   const b = req.body;
   if (!b.name || !b.username || !b.password || b.password.length < 8) {
-    return res.status(400).json({ error: "Preencha os dados; senha mínima de 8 caracteres" });
+    return res
+      .status(400)
+      .json({ error: "Preencha os dados; senha mínima de 8 caracteres" });
   }
   try {
     db.prepare("INSERT INTO users(name,username,password,role) VALUES(?,?,?,'staff')").run(
