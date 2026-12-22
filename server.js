@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS expenses(
 CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT NOT NULL,expired INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_expired ON sessions(expired);
 CREATE TABLE IF NOT EXISTS sale_consumptions(id INTEGER PRIMARY KEY,sale_id INTEGER NOT NULL,item_id INTEGER NOT NULL,supply_id INTEGER NOT NULL,supply_name TEXT NOT NULL,qty REAL NOT NULL,unit_cost REAL NOT NULL DEFAULT 0,created TEXT DEFAULT CURRENT_TIMESTAMP);
-CREATE TABLE IF NOT EXISTS obligation_payments(id INTEGER PRIMARY KEY,obligation_id INTEGER NOT NULL,amount REAL NOT NULL,payment_method TEXT NOT NULL,user_name TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS obligation_payments(id INTEGER PRIMARY KEY,obligation_id INTEGER NOT NULL,due_date TEXT NOT NULL DEFAULT '',amount REAL NOT NULL,payment_method TEXT NOT NULL,user_name TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS moves(
   id INTEGER PRIMARY KEY,
   product_id INTEGER,
@@ -190,6 +190,7 @@ safeAlter("ALTER TABLE sales ADD COLUMN paid_at TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN voided_at TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN void_reason TEXT");
 safeAlter("ALTER TABLE obligations ADD COLUMN paid_amount REAL NOT NULL DEFAULT 0");
+safeAlter("ALTER TABLE obligation_payments ADD COLUMN due_date TEXT NOT NULL DEFAULT ''");
 safeAlter("ALTER TABLE expenses ADD COLUMN funder_id INTEGER");
 safeAlter("ALTER TABLE expenses ADD COLUMN interest_rate REAL DEFAULT 0");
 safeAlter("ALTER TABLE expenses ADD COLUMN status TEXT DEFAULT 'active'");
@@ -529,8 +530,8 @@ app.post("/api/restore", auth, owner, (req, res) => {
     for (const m of b.moves || []) insMv.run(m.id, m.product_id, m.supply_id, m.kind, m.qty, m.unit_cost ?? 0, m.source || "cash", m.funder_id || null, m.interest_rate || 0, m.note || "", m.status || "active", m.voided_at || null, m.void_reason || null, m.user_name || "", m.created);
     const insC = db.prepare("INSERT INTO sale_consumptions(id,sale_id,item_id,supply_id,supply_name,qty,unit_cost,created) VALUES(?,?,?,?,?,?,?,?)");
     for (const c of b.sale_consumptions || []) insC.run(c.id,c.sale_id,c.item_id,c.supply_id,c.supply_name,c.qty,c.unit_cost||0,c.created);
-    const insOP = db.prepare("INSERT INTO obligation_payments(id,obligation_id,amount,payment_method,user_name,created) VALUES(?,?,?,?,?,?)");
-    for (const p of b.obligation_payments || []) insOP.run(p.id,p.obligation_id,p.amount,p.payment_method,p.user_name,p.created);
+    const insOP = db.prepare("INSERT INTO obligation_payments(id,obligation_id,due_date,amount,payment_method,user_name,created) VALUES(?,?,?,?,?,?,?)");
+    for (const p of b.obligation_payments || []) insOP.run(p.id,p.obligation_id,p.due_date || "",p.amount,p.payment_method,p.user_name,p.created);
     if (Array.isArray(b.users) && b.users.length) {
       db.prepare("DELETE FROM users").run();
       const insU = db.prepare("INSERT INTO users(id,name,username,password,role,active) VALUES(?,?,?,?,?,?)");
@@ -611,8 +612,8 @@ app.post("/api/obligations/:id/pay", auth, owner, (req, res) => {
         db.prepare("INSERT INTO expenses(description,amount,source,category,status,created) VALUES(?,?,?,?, 'active',CURRENT_TIMESTAMP)")
           .run(`${o.category}: ${o.title}${o.beneficiary ? " (" + o.beneficiary + ")" : ""}`, Math.round(amount), method === "cash" ? "cash" : "digital", o.category);
       }
-      db.prepare("INSERT INTO obligation_payments(obligation_id,amount,payment_method,user_name) VALUES(?,?,?,?)")
-        .run(o.id, amount, method, req.session.u.name);
+      db.prepare("INSERT INTO obligation_payments(obligation_id,due_date,amount,payment_method,user_name) VALUES(?,?,?,?,?)")
+        .run(o.id, o.due_date, amount, method, req.session.u.name);
       const paidAfter = paidBefore + amount;
       const fullyPaid = paidAfter >= Number(o.amount) - 0.001;
       if (fullyPaid && o.frequency !== "once") {
