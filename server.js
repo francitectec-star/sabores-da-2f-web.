@@ -17,6 +17,7 @@ const db = new DB(DB_PATH);
 db.pragma("journal_mode=WAL");
 db.pragma("synchronous=FULL");
 db.pragma("busy_timeout=5000");
+db.pragma("foreign_keys=ON");
 
 const BACKUP_DIR = path.join(DATA_DIR, "backups");
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -143,6 +144,10 @@ CREATE TABLE IF NOT EXISTS expenses(
   voided_at TEXT,
   created TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT NOT NULL,expired INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_sessions_expired ON sessions(expired);
+CREATE TABLE IF NOT EXISTS sale_consumptions(id INTEGER PRIMARY KEY,sale_id INTEGER NOT NULL,item_id INTEGER NOT NULL,supply_id INTEGER NOT NULL,supply_name TEXT NOT NULL,qty REAL NOT NULL,unit_cost REAL NOT NULL DEFAULT 0,created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS obligation_payments(id INTEGER PRIMARY KEY,obligation_id INTEGER NOT NULL,due_date TEXT NOT NULL DEFAULT '',amount REAL NOT NULL,payment_method TEXT NOT NULL,user_name TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS moves(
   id INTEGER PRIMARY KEY,
   product_id INTEGER,
@@ -184,6 +189,8 @@ safeAlter("ALTER TABLE sales ADD COLUMN note TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN paid_at TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN voided_at TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN void_reason TEXT");
+safeAlter("ALTER TABLE obligations ADD COLUMN paid_amount REAL NOT NULL DEFAULT 0");
+safeAlter("ALTER TABLE obligation_payments ADD COLUMN due_date TEXT NOT NULL DEFAULT ''");
 safeAlter("ALTER TABLE expenses ADD COLUMN funder_id INTEGER");
 safeAlter("ALTER TABLE expenses ADD COLUMN interest_rate REAL DEFAULT 0");
 safeAlter("ALTER TABLE expenses ADD COLUMN status TEXT DEFAULT 'active'");
@@ -297,22 +304,72 @@ if (!db.prepare("SELECT COUNT(*) n FROM product_recipes").get().n) {
 }
 
 if (!db.prepare("SELECT COUNT(*) n FROM users").get().n) {
+  if (process.env.NODE_ENV === "production" && (!process.env.OWNER_PASSWORD || process.env.OWNER_PASSWORD.length < 12)) {
+    throw new Error("Defina OWNER_PASSWORD (mínimo 12 caracteres) antes do primeiro arranque em produção.");
+  }
+  const initialPassword = process.env.OWNER_PASSWORD || "MudeEstaSenha123!";
   db.prepare("INSERT INTO users(name,username,password,role) VALUES(?,?,?,'owner')").run(
-    ownerName,
-    process.env.OWNER_USERNAME || "admin",
-    bcrypt.hashSync(process.env.OWNER_PASSWORD || "MudeEstaSenha123!", 12)
+    ownerName, process.env.OWNER_USERNAME || "admin", bcrypt.hashSync(initialPassword, 12)
   );
 }
 
 app.set("trust proxy", 1);
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: "10mb" }));
+if (process.env.NODE_ENV === "production" && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
+  throw new Error("Defina SESSION_SECRET com pelo menos 32 caracteres em produção.");
+}
+const sessionSecret = process.env.SESSION_SECRET || "development-only-secret-change-before-deploy";
+app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
+app.use(express.json({ limit: "2mb" }));
+class SQLiteSessionStore extends session.Store {
+  get(sid, cb) {
+    try {
+      const row = db.prepare("SELECT sess,expired FROM sessions WHERE sid=?").get(sid);
+      if (!row || row.expired <= Date.now()) {
+        if (row) db.prepare("DELETE FROM sessions WHERE sid=?").run(sid);
+        return cb(null, null);
+      }
+      cb(null, JSON.parse(row.sess));
+    } catch (e) { cb(e); }
+  }
+  set(sid, sess, cb = () => {}) {
+    try {
+      const expiry = sess.cookie && sess.cookie.expires ? new Date(sess.cookie.expires).getTime() : Date.now()+28800000;
+      db.prepare("INSERT INTO sessions(sid,sess,expired) VALUES(?,?,?) ON CONFLICT(sid) DO UPDATE SET sess=excluded.sess,expired=excluded.expired")
+        .run(sid, JSON.stringify(sess), expiry);
+      cb(null);
+    } catch (e) { cb(e); }
+  }
+  destroy(sid, cb = () => {}) {
+    try { db.prepare("DELETE FROM sessions WHERE sid=?").run(sid); cb(null); } catch (e) { cb(e); }
+  }
+  touch(sid, sess, cb = () => {}) { this.set(sid, sess, cb); }
+}
 app.use(session({
-  secret: process.env.SESSION_SECRET || "change-me-in-env",
-  resave: false,
-  saveUninitialized: false,
+  store: new SQLiteSessionStore(), secret: sessionSecret, resave: false, saveUninitialized: false,
+  name: "sabores2f.sid",
   cookie: { httpOnly: true, sameSite: "lax", secure: "auto", maxAge: 28800000 }
 }));
+const sessionCleanup = setInterval(() => {
+  try { db.prepare("DELETE FROM sessions WHERE expired<=?").run(Date.now()); } catch (_) {}
+}, 3600000);
+sessionCleanup.unref();
+// Bloqueia pedidos de escrita iniciados por origens externas no navegador.
+app.use((req, res, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  const fetchSite = String(req.get("sec-fetch-site") || "").toLowerCase();
+  if (fetchSite === "cross-site") return res.status(403).json({ error: "Pedido de origem externa bloqueado." });
+  const origin = req.get("origin");
+  if (origin) {
+    try {
+      if (new URL(origin).host !== req.get("host")) {
+        return res.status(403).json({ error: "Origem do pedido não autorizada." });
+      }
+    } catch (_) {
+      return res.status(403).json({ error: "Origem do pedido inválida." });
+    }
+  }
+  next();
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 const auth = (req, res, next) => req.session.u ? next() : res.status(401).json({ error: "Inicie sessão." });
@@ -325,11 +382,13 @@ function normalizeDateInput(val) {
   return null;
 }
 
-function calcWeightedAvg(prevStock, prevAvg, addedQty, addedCost) {
-  if (addedQty <= 0 || addedCost <= 0) return prevAvg || 0;
+function calcWeightedAverageFromTotalCost(prevStock, prevAvg, addedQty, purchaseTotalCost) {
+  const qty = Number(addedQty);
+  const totalCost = Number(purchaseTotalCost);
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(totalCost) || totalCost < 0) throw new Error("Quantidade e custo total da compra inválidos.");
   const safePrevStock = Math.max(0, Number(prevStock) || 0);
   const safePrevAvg = Math.max(0, Number(prevAvg) || 0);
-  return (safePrevStock * safePrevAvg + addedCost) / (safePrevStock + addedQty);
+  return ((safePrevStock * safePrevAvg) + totalCost) / (safePrevStock + qty);
 }
 
 function addDaysIso(dateStr, days) {
@@ -364,16 +423,21 @@ function registerFundingDebt({ funder_id, amount, rate_percent = 0, due_date = "
     .run(amt, interestAmt, fid);
 
   const createdAt = created || new Date().toISOString().replace("T", " ").slice(0, 19);
-  db.prepare(`
+  const fundingResult = db.prepare(`
     INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name,created)
     VALUES(?,'funding',?,?,?,?, ?,?,?,?,?)
-  `).run(fid, amt, 0, rate, due, ref_table, ref_id, note, user_name, createdAt);
+  `).run(fid, amt, 0, rate, due, ref_table, ref_table === "loan" ? null : ref_id, note, user_name, createdAt);
+  // Empréstimos directos usam o ID do próprio lançamento como chave de associação.
+  const linkedRefId = ref_table === "loan" ? Number(fundingResult.lastInsertRowid) : ref_id;
+  if (ref_table === "loan") {
+    db.prepare("UPDATE debt_entries SET ref_id=? WHERE id=?").run(linkedRefId, linkedRefId);
+  }
 
   if (interestAmt > 0) {
     db.prepare(`
       INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name,created)
       VALUES(?,'interest',0,?,?,?, ?,?,?,?,?)
-    `).run(fid, interestAmt, rate, due, ref_table, ref_id, `Juro (${rate}%) · ${note}`, user_name, createdAt);
+    `).run(fid, interestAmt, rate, due, ref_table, linkedRefId, `Juro (${rate}%) · ${note}`, user_name, createdAt);
   }
 }
 
@@ -405,23 +469,51 @@ function buildBackupPayload() {
     items: db.prepare("SELECT * FROM items").all(),
     expenses: db.prepare("SELECT * FROM expenses").all(),
     moves: db.prepare("SELECT * FROM moves").all(),
-    users: db.prepare("SELECT id,name,username,password,role,active FROM users").all()
+    users: db.prepare("SELECT id,name,username,password,role,active FROM users").all(),
+    sale_consumptions: db.prepare("SELECT * FROM sale_consumptions").all(),
+    obligation_payments: db.prepare("SELECT * FROM obligation_payments").all()
   };
 }
 
+function maputoDateKey(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Maputo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+function maputoDateTimeKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Maputo", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+  }).formatToParts(date).reduce((out, part) => (out[part.type] = part.value, out), {});
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
 function writeDailyBackup() {
-  const day = new Date().toISOString().slice(0, 10);
+  const day = maputoDateKey();
   const file = path.join(BACKUP_DIR, `sabores2f-${day}.json`);
-  if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(buildBackupPayload(), null, 2));
+  const temp = `${file}.tmp`;
+  const payload = JSON.stringify(buildBackupPayload(), null, 2);
+  fs.writeFileSync(temp, payload, { mode: 0o600 });
+  fs.renameSync(temp, file);
 }
 try { writeDailyBackup(); } catch (_) {}
 setInterval(() => { try { writeDailyBackup(); } catch (_) {} }, 6 * 60 * 60 * 1000);
 
-app.post("/api/login", (req, res) => {
-  const u = db.prepare("SELECT * FROM users WHERE username=? AND active=1").get(req.body.username);
-  if (!u || !bcrypt.compareSync(req.body.password || "", u.password)) return res.status(401).json({ error: "Credenciais inválidas." });
-  req.session.u = { id: u.id, name: u.name, role: u.role };
-  res.json(req.session.u);
+const loginAttempts = new Map();
+app.post("/api/login", (req, res, next) => {
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  const entry = loginAttempts.get(key) || { count: 0, resetAt: now + 15 * 60 * 1000 };
+  if (entry.resetAt <= now) { entry.count = 0; entry.resetAt = now + 15 * 60 * 1000; }
+  if (entry.count >= 10) return res.status(429).json({ error: "Demasiadas tentativas. Aguarde 15 minutos e tente novamente." });
+  const u = db.prepare("SELECT * FROM users WHERE username=? AND active=1").get(String(req.body.username || "").trim());
+  if (!u || !bcrypt.compareSync(req.body.password || "", u.password)) {
+    entry.count += 1; loginAttempts.set(key, entry);
+    return res.status(401).json({ error: "Credenciais inválidas." });
+  }
+  loginAttempts.delete(key);
+  req.session.regenerate((err) => {
+    if (err) return next(err);
+    req.session.u = { id: u.id, name: u.name, role: u.role };
+    req.session.save((saveErr) => saveErr ? next(saveErr) : res.json(req.session.u));
+  });
 });
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get("/api/me", auth, (req, res) => res.json(req.session.u));
@@ -435,18 +527,34 @@ app.get("/api/backup", auth, owner, (req, res) => {
 
 app.post("/api/restore", auth, owner, (req, res) => {
   const b = req.body;
-  if (!b || !Array.isArray(b.products) || !Array.isArray(b.sales)) {
-    return res.status(400).json({ error: "Ficheiro de backup inválido." });
+  const arrayFields = ["products", "sales", "items", "supplies", "product_recipes", "funders", "debt_entries", "obligations", "expenses", "moves", "sale_consumptions", "obligation_payments", "users"];
+  if (!b || typeof b !== "object" || Array.isArray(b) ||
+      !Array.isArray(b.products) || !Array.isArray(b.sales) ||
+      arrayFields.some((key) => b[key] !== undefined && !Array.isArray(b[key]))) {
+    return res.status(400).json({ error: "Ficheiro de backup inválido ou com estrutura incompatível." });
+  }
+  const requiredRows = [
+    ["products", ["id", "name", "category", "price"]],
+    ["sales", ["id", "total", "payment", "status", "created"]]
+  ];
+  for (const [key, fields] of requiredRows) {
+    if (b[key].some((row) => !row || typeof row !== "object" || fields.some((field) => row[field] === undefined || row[field] === null))) {
+      return res.status(400).json({ error: `Backup inválido: existem registos incompletos em ${key}.` });
+    }
+  }
+  if (JSON.stringify(b).length > 20 * 1024 * 1024) {
+    return res.status(413).json({ error: "Backup demasiado grande para restauro por esta interface." });
   }
 
   const safetyFile = path.join(
     BACKUP_DIR,
-    `pre-restore-${new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19)}.json`
+    `pre-restore-${maputoDateTimeKey().replace(/[ :]/g, "-")}.json`
   );
   fs.writeFileSync(safetyFile, JSON.stringify(buildBackupPayload(), null, 2));
 
+  try {
   db.transaction(() => {
-    db.exec("DELETE FROM items; DELETE FROM sales; DELETE FROM expenses; DELETE FROM moves; DELETE FROM product_recipes; DELETE FROM supplies; DELETE FROM products; DELETE FROM debt_entries; DELETE FROM funders; DELETE FROM obligations;");
+    db.exec("DELETE FROM sale_consumptions; DELETE FROM obligation_payments; DELETE FROM items; DELETE FROM sales; DELETE FROM expenses; DELETE FROM moves; DELETE FROM product_recipes; DELETE FROM supplies; DELETE FROM products; DELETE FROM debt_entries; DELETE FROM funders; DELETE FROM obligations;");
     const insP = db.prepare("INSERT INTO products(id,name,category,packaging,price,cost,avg_cost,image,active,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const p of b.products) insP.run(p.id, p.name, p.category, p.packaging || "", p.price, p.cost || 0, p.avg_cost || 0, p.image || "", p.active ?? 1, p.track ?? 0, p.stock ?? 0, p.minstock ?? 0);
     const insSup = db.prepare("INSERT INTO supplies(id,name,unit,stock,minstock,avg_cost,shared_pool,active) VALUES(?,?,?,?,?,?,?,?)");
@@ -457,8 +565,8 @@ app.post("/api/restore", auth, owner, (req, res) => {
     for (const f of b.funders || []) insF.run(f.id, f.name, f.kind || "pessoa", f.phone || "", f.default_rate || 0, f.principal_balance || 0, f.interest_balance || 0, f.active ?? 1, f.created);
     const insD = db.prepare("INSERT INTO debt_entries(id,funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,payment_method,ref_table,ref_id,note,user_name,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const d of b.debt_entries || []) insD.run(d.id, d.funder_id, d.entry_type, d.principal_delta || 0, d.interest_delta || 0, d.rate_percent || 0, d.due_date || "", d.payment_method || "", d.ref_table || "", d.ref_id || null, d.note || "", d.user_name || "", d.created);
-    const insO = db.prepare("INSERT INTO obligations(id,title,category,amount,frequency,due_date,source,funder_id,beneficiary,status,last_paid_at,notes,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
-    for (const o of b.obligations || []) insO.run(o.id, o.title, o.category || "Outros", o.amount || 0, o.frequency || "monthly", o.due_date, o.source || "cash", o.funder_id || null, o.beneficiary || "", o.status || "pending", o.last_paid_at || null, o.notes || "", o.created);
+    const insO = db.prepare("INSERT INTO obligations(id,title,category,amount,frequency,due_date,source,funder_id,beneficiary,status,last_paid_at,notes,created,paid_amount) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+    for (const o of b.obligations || []) insO.run(o.id, o.title, o.category || "Outros", o.amount || 0, o.frequency || "monthly", o.due_date, o.source || "cash", o.funder_id || null, o.beneficiary || "", o.status || "pending", o.last_paid_at || null, o.notes || "", o.created, o.paid_amount || 0);
     const insSa = db.prepare("INSERT INTO sales(id,total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,voided_at,void_reason,user_id,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const s of b.sales || []) insSa.run(s.id, s.total, s.cogs_amount ?? 0, s.payment, s.amount_paid ?? 0, s.change_amount ?? 0, s.status, s.customer_name, s.customer_phone, s.note, s.paid_at, s.voided_at || null, s.void_reason || null, s.user_id, s.created);
     const insIt = db.prepare("INSERT INTO items(id,sale_id,product_id,name,qty,price,total) VALUES(?,?,?,?,?,?,?)");
@@ -467,10 +575,24 @@ app.post("/api/restore", auth, owner, (req, res) => {
     for (const e of b.expenses || []) insEx.run(e.id, e.description, e.amount, e.source, e.funder_id || null, e.interest_rate || 0, e.category, e.status || "active", e.voided_at || null, e.created);
     const insMv = db.prepare("INSERT INTO moves(id,product_id,supply_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,voided_at,void_reason,user_name,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const m of b.moves || []) insMv.run(m.id, m.product_id, m.supply_id, m.kind, m.qty, m.unit_cost ?? 0, m.source || "cash", m.funder_id || null, m.interest_rate || 0, m.note || "", m.status || "active", m.voided_at || null, m.void_reason || null, m.user_name || "", m.created);
+    const insC = db.prepare("INSERT INTO sale_consumptions(id,sale_id,item_id,supply_id,supply_name,qty,unit_cost,created) VALUES(?,?,?,?,?,?,?,?)");
+    for (const c of b.sale_consumptions || []) insC.run(c.id,c.sale_id,c.item_id,c.supply_id,c.supply_name,c.qty,c.unit_cost||0,c.created);
+    const insOP = db.prepare("INSERT INTO obligation_payments(id,obligation_id,due_date,amount,payment_method,user_name,created) VALUES(?,?,?,?,?,?,?)");
+    for (const p of b.obligation_payments || []) insOP.run(p.id,p.obligation_id,p.due_date || "",p.amount,p.payment_method,p.user_name,p.created);
+    if (Array.isArray(b.users) && b.users.length) {
+      db.prepare("DELETE FROM users").run();
+      const insU = db.prepare("INSERT INTO users(id,name,username,password,role,active) VALUES(?,?,?,?,?,?)");
+      for (const u of b.users) insU.run(u.id,u.name,u.username,u.password,u.role,u.active ?? 1);
+    }
   })();
-
+  const fkProblems = db.pragma("foreign_key_check");
+  if (fkProblems.length) throw new Error("Restauro bloqueado: foram detectadas referências inválidas entre registos.");
   db.pragma("wal_checkpoint(TRUNCATE)");
   res.json({ ok: true, safety_backup: path.basename(safetyFile) });
+  } catch (e) {
+    console.error("[RESTORE] Falha; transacção revertida:", e.message);
+    return res.status(400).json({ error: "Não foi possível restaurar este backup. A base de dados anterior foi preservada." });
+  }
 });
 
 app.get("/api/obligations", auth, owner, (req, res) => {
@@ -512,48 +634,54 @@ app.post("/api/obligations", auth, owner, (req, res) => {
 });
 
 app.post("/api/obligations/:id/pay", auth, owner, (req, res) => {
-  const o = db.prepare("SELECT * FROM obligations WHERE id=?").get(req.params.id);
-  if (!o) return res.status(404).json({ error: "Obrigação não encontrada." });
-  const amount = Number(req.body.amount) > 0 ? Number(req.body.amount) : Number(o.amount);
-  const method = (req.body.payment_method || "cash").trim();
-
+  const id = Number(req.params.id);
+  const amount = Number(req.body.amount);
+  const method = ["cash", "mpesa", "emola", "bank", "card", "other"].includes(req.body.payment_method) ? req.body.payment_method : "cash";
+  if (!Number.isFinite(id) || id < 1 || !Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: "Indique um valor de pagamento válido." });
+  }
   try {
-    db.transaction(() => {
+    const result = db.transaction(() => {
+      const o = db.prepare("SELECT * FROM obligations WHERE id=?").get(id);
+      if (!o) throw new Error("Obrigação não encontrada.");
+      if (o.status === "paid") throw new Error("Esta obrigação já está totalmente paga.");
+      const paidBefore = Number(o.paid_amount) || 0;
+      const outstanding = Math.max(0, Number(o.amount) - paidBefore);
+      if (amount > outstanding + 0.001) throw new Error("O pagamento excede o saldo em falta.");
       if (o.source === "funder" && o.funder_id) {
         const f = db.prepare("SELECT * FROM funders WHERE id=? AND active=1").get(o.funder_id);
         if (!f) throw new Error("Financiador associado não encontrado.");
-        const totalDue = (f.principal_balance || 0) + (f.interest_balance || 0);
-        const payAmt = Math.min(amount, totalDue);
-        if (payAmt <= 0) throw new Error("Sem saldo devedor neste financiador.");
-        const payInterest = Math.min(f.interest_balance || 0, payAmt);
-        const payPrincipal = payAmt - payInterest;
+        const totalDue = (Number(f.principal_balance) || 0) + (Number(f.interest_balance) || 0);
+        if (amount > totalDue + 0.001) throw new Error("A dívida ao financiador é inferior ao valor deste pagamento.");
+        const payInterest = Math.min(Number(f.interest_balance) || 0, amount);
+        const payPrincipal = amount - payInterest;
         db.prepare("UPDATE funders SET interest_balance=interest_balance-?, principal_balance=principal_balance-? WHERE id=?")
           .run(payInterest, payPrincipal, f.id);
-        db.prepare(`
-          INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,due_date,payment_method,ref_table,ref_id,note,user_name)
-          VALUES(?,'payment',?,?,'',?, 'obligations',?,?,?)
-        `).run(f.id, -payPrincipal, -payInterest, method, o.id, `Pagamento: ${o.title}`, req.session.u.name);
+        db.prepare(`INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,due_date,payment_method,ref_table,ref_id,note,user_name)
+          VALUES(?,'payment',?,?,'',?,'obligations',?,?,?)`)
+          .run(f.id, -payPrincipal, -payInterest, method, o.id, `Pagamento: ${o.title}`, req.session.u.name);
       } else {
-        db.prepare("INSERT INTO expenses(description,amount,source,category,status) VALUES(?,?,'cash',?,'active')")
-          .run(`${o.category}: ${o.title}${o.beneficiary ? " (" + o.beneficiary + ")" : ""}`, Math.round(amount), o.category);
+        db.prepare("INSERT INTO expenses(description,amount,source,category,status,created) VALUES(?,?,?,?, 'active',CURRENT_TIMESTAMP)")
+          .run(`${o.category}: ${o.title}${o.beneficiary ? " (" + o.beneficiary + ")" : ""}`, Math.round(amount), method === "cash" ? "cash" : "digital", o.category);
       }
-
-      if (o.frequency === "monthly") {
-        db.prepare("UPDATE obligations SET due_date=?, last_paid_at=CURRENT_TIMESTAMP, status='pending' WHERE id=?")
-          .run(addMonthsKeepDay(o.due_date, 1), o.id);
-      } else if (o.frequency === "weekly") {
-        db.prepare("UPDATE obligations SET due_date=?, last_paid_at=CURRENT_TIMESTAMP, status='pending' WHERE id=?")
-          .run(addDaysIso(o.due_date, 7), o.id);
+      db.prepare("INSERT INTO obligation_payments(obligation_id,due_date,amount,payment_method,user_name) VALUES(?,?,?,?,?)")
+        .run(o.id, o.due_date, amount, method, req.session.u.name);
+      const paidAfter = paidBefore + amount;
+      const fullyPaid = paidAfter >= Number(o.amount) - 0.001;
+      if (fullyPaid && o.frequency !== "once") {
+        const nextDue = o.frequency === "monthly" ? addMonthsKeepDay(o.due_date, 1) : addDaysIso(o.due_date, 7);
+        db.prepare("UPDATE obligations SET paid_amount=0,due_date=?,last_paid_at=CURRENT_TIMESTAMP,status='pending' WHERE id=?").run(nextDue, o.id);
       } else {
-        db.prepare("UPDATE obligations SET status='paid', last_paid_at=CURRENT_TIMESTAMP WHERE id=?").run(o.id);
+        db.prepare("UPDATE obligations SET paid_amount=?,last_paid_at=CURRENT_TIMESTAMP,status=? WHERE id=?")
+          .run(paidAfter, fullyPaid ? "paid" : "pending", o.id);
       }
+      return { paid_amount: fullyPaid && o.frequency !== "once" ? 0 : paidAfter, outstanding: fullyPaid ? 0 : Math.max(0, Number(o.amount)-paidAfter), fully_paid: fullyPaid };
     })();
-    res.json({ ok: true });
+    res.json({ ok: true, ...result });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
-
 app.delete("/api/obligations/:id", auth, owner, (req, res) => {
   db.prepare("DELETE FROM obligations WHERE id=?").run(req.params.id);
   res.json({ ok: true });
@@ -713,6 +841,80 @@ app.patch("/api/funders/:id", auth, owner, (req, res) => {
   res.json({ ok: true });
 });
 
+app.patch("/api/funders/entries/:id", auth, owner, (req, res) => {
+  const id = Number(req.params.id);
+  const amount = Number(req.body.amount);
+  const rate = Number(req.body.rate_percent);
+  const due_date = String(req.body.due_date || "").trim();
+  const note = String(req.body.note || "").trim();
+  const created = normalizeDateInput(req.body.date);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(rate) || rate < 0) {
+    return res.status(400).json({ error: "Indique um valor e uma taxa válidos." });
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due_date)) return res.status(400).json({ error: "Indique uma data de pagamento válida." });
+  try {
+    db.transaction(() => {
+      const entry = db.prepare("SELECT * FROM debt_entries WHERE id=? AND entry_type='funding' AND ref_table='loan'").get(id);
+      if (!entry) throw new Error("Só é possível editar empréstimos registados directamente nesta área.");
+      const payments = db.prepare("SELECT COUNT(*) n FROM debt_entries WHERE funder_id=? AND entry_type='payment'").get(entry.funder_id).n;
+      if (payments > 0) throw new Error("Este financiador já tem pagamentos registados. Para proteger o histórico, não é possível editar este empréstimo.");
+      const interestRows = entry.ref_id != null
+        ? db.prepare("SELECT * FROM debt_entries WHERE funder_id=? AND entry_type='interest' AND ref_table='loan' AND ref_id=?").all(entry.funder_id, entry.ref_id)
+        : db.prepare("SELECT * FROM debt_entries WHERE funder_id=? AND entry_type='interest' AND ref_table='loan' AND ref_id IS NULL AND created=? AND rate_percent=? AND ABS(interest_delta - (? * ? / 100.0)) < 0.001").all(entry.funder_id, entry.created, Number(entry.rate_percent) || 0, Number(entry.principal_delta) || 0, Number(entry.rate_percent) || 0);
+      const oldInterest = interestRows.reduce((sum, row) => sum + (Number(row.interest_delta) || 0), 0);
+      const oldPrincipal = Number(entry.principal_delta) || 0;
+      const newInterest = amount * rate / 100;
+      const f = db.prepare("SELECT * FROM funders WHERE id=?").get(entry.funder_id);
+      if (!f || Number(f.principal_balance) - oldPrincipal + amount < -0.001 || Number(f.interest_balance) - oldInterest + newInterest < -0.001) {
+        throw new Error("O saldo do financiador não permite esta alteração.");
+      }
+      db.prepare("UPDATE funders SET principal_balance=principal_balance+?, interest_balance=interest_balance+? WHERE id=?")
+        .run(amount - oldPrincipal, newInterest - oldInterest, entry.funder_id);
+      db.prepare("UPDATE debt_entries SET principal_delta=?, interest_delta=0, rate_percent=?, due_date=?, note=?, created=?, user_name=?, ref_id=COALESCE(ref_id,id) WHERE id=?")
+        .run(amount, rate, due_date, note, created, req.session.u.name, id);
+      if (newInterest > 0) {
+        const interestNote = `Juro (${rate}%) · ${note}`;
+        if (interestRows.length) {
+          db.prepare("UPDATE debt_entries SET interest_delta=?, rate_percent=?, due_date=?, note=?, created=?, user_name=? WHERE id=?")
+            .run(newInterest, rate, due_date, interestNote, created, req.session.u.name, interestRows[0].id);
+          if (interestRows.length > 1) db.prepare("DELETE FROM debt_entries WHERE id IN (" + interestRows.slice(1).map(() => "?").join(",") + ")").run(...interestRows.slice(1).map(row => row.id));
+        } else {
+          db.prepare("INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name,created) VALUES(?,'interest',0,?,?,?,'loan',?,?,?,?)")
+            .run(entry.funder_id, newInterest, rate, due_date, entry.ref_id, interestNote, req.session.u.name, created);
+        }
+      } else if (interestRows.length) {
+        db.prepare("DELETE FROM debt_entries WHERE id IN (" + interestRows.map(() => "?").join(",") + ")").run(...interestRows.map(row => row.id));
+      }
+    })();
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.delete("/api/funders/entries/:id", auth, owner, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Registo inválido." });
+  try {
+    db.transaction(() => {
+      const entry = db.prepare("SELECT * FROM debt_entries WHERE id=? AND entry_type='funding' AND ref_table='loan'").get(id);
+      if (!entry) throw new Error("Só é possível apagar empréstimos registados directamente nesta área.");
+      const payments = db.prepare("SELECT COUNT(*) n FROM debt_entries WHERE funder_id=? AND entry_type='payment'").get(entry.funder_id).n;
+      if (payments > 0) throw new Error("Este financiador já tem pagamentos registados. Não é possível apagar o empréstimo sem comprometer o histórico.");
+      const interestRows = entry.ref_id != null
+        ? db.prepare("SELECT * FROM debt_entries WHERE funder_id=? AND entry_type='interest' AND ref_table='loan' AND ref_id=?").all(entry.funder_id, entry.ref_id)
+        : db.prepare("SELECT * FROM debt_entries WHERE funder_id=? AND entry_type='interest' AND ref_table='loan' AND ref_id IS NULL AND created=? AND rate_percent=? AND ABS(interest_delta - (? * ? / 100.0)) < 0.001").all(entry.funder_id, entry.created, Number(entry.rate_percent) || 0, Number(entry.principal_delta) || 0, Number(entry.rate_percent) || 0);
+      const principal = Number(entry.principal_delta) || 0;
+      const interest = interestRows.reduce((sum, row) => sum + (Number(row.interest_delta) || 0), 0);
+      const f = db.prepare("SELECT * FROM funders WHERE id=?").get(entry.funder_id);
+      if (!f || Number(f.principal_balance) + 0.001 < principal || Number(f.interest_balance) + 0.001 < interest) {
+        throw new Error("O saldo actual não permite apagar este registo com segurança.");
+      }
+      db.prepare("UPDATE funders SET principal_balance=principal_balance-?, interest_balance=interest_balance-? WHERE id=?")
+        .run(principal, interest, entry.funder_id);
+      db.prepare("DELETE FROM debt_entries WHERE funder_id=? AND ref_table='loan' AND ref_id=?").run(entry.funder_id, entry.ref_id);
+    })();
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
 app.post("/api/funders/entries/:id/rate", auth, owner, (req, res) => {
   const id = Number(req.params.id);
   const newRate = Math.max(0, Number(req.body.rate_percent));
@@ -882,44 +1084,58 @@ app.post("/api/sales", auth, (req, res) => {
   if (!a.length) return res.status(400).json({ error: "Venda vazia" });
   if (mode === "credit" && !customer_name) return res.status(400).json({ error: "Indique o nome do cliente para pedidos em Fiado." });
 
-  const lines = [];
+  const grouped = new Map();
   for (const x of a) {
-    const p = db.prepare("SELECT * FROM products WHERE id=? AND active=1").get(x.id);
-    const qty = Number(x.qty);
-    if (!p || !Number.isInteger(qty) || qty < 1) return res.status(400).json({ error: "Produto ou quantidade inválida" });
-    if (p.track && p.stock < qty) return res.status(400).json({ error: "Stock insuficiente: " + p.name });
+    const id = Number(x.id), qty = Number(x.qty);
+    if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(qty) || qty < 1) return res.status(400).json({ error: "Produto ou quantidade inválida." });
+    grouped.set(id, (grouped.get(id) || 0) + qty);
+  }
+  const lines = [];
+  for (const [id, qty] of grouped) {
+    const p = db.prepare("SELECT * FROM products WHERE id=? AND active=1").get(id);
+    if (!p) return res.status(400).json({ error: "Produto inválido ou inactivo." });
     lines.push({ p, qty, total: p.price * qty });
   }
-
   const total = lines.reduce((v, x) => v + x.total, 0);
-  const amount_paid = status === "paid" && pay === "cash" ? Number(req.body.amount_paid) || total : total;
+  const tendered = req.body.amount_paid === undefined || req.body.amount_paid === "" ? total : Number(req.body.amount_paid);
+  if (status === "paid" && pay === "cash" && (!Number.isFinite(tendered) || tendered < total)) return res.status(400).json({ error: "Valor entregue inferior ao total." });
+  const amount_paid = status === "paid" && pay === "cash" ? tendered : total;
   const change_amount = status === "paid" && pay === "cash" ? Math.max(0, amount_paid - total) : 0;
-  if (status === "paid" && pay === "cash" && req.body.amount_paid && amount_paid < total) return res.status(400).json({ error: "Valor entregue menor que o total." });
+  const recipeStmt = db.prepare("SELECT r.supply_id,r.qty_per_unit,s.name supply_name,s.avg_cost FROM product_recipes r JOIN supplies s ON s.id=r.supply_id WHERE r.product_id=? AND r.optional=0");
 
-  const recipeStmt = db.prepare("SELECT r.supply_id, r.qty_per_unit, s.avg_cost FROM product_recipes r JOIN supplies s ON s.id=r.supply_id WHERE r.product_id=?");
-
-  const result = db.transaction(() => {
+  let result;
+  try {
+    result = db.transaction(() => {
     const paidAt = status === "paid" ? createdAt : null;
     const z = db.prepare("INSERT INTO sales(total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(total, 0, pay, amount_paid, change_amount, status, customer_name || null, customer_phone || null, note || null, paidAt, req.session.u.id, createdAt);
     let cogsSum = 0;
     for (const x of lines) {
       db.prepare("INSERT INTO items(sale_id,product_id,name,qty,price,total) VALUES(?,?,?,?,?,?)").run(z.lastInsertRowid, x.p.id, x.p.name, x.qty, x.p.price, x.total);
-      if (x.p.track) {
-        cogsSum += x.qty * (x.p.avg_cost || x.p.cost || 0);
-        db.prepare("UPDATE products SET stock=stock-? WHERE id=?").run(x.qty, x.p.id);
-        db.prepare("INSERT INTO moves(product_id,kind,qty,note,status,user_name,created) VALUES(?,?,?,?,'active',?,?)").run(x.p.id, "venda", -x.qty, "Venda #" + z.lastInsertRowid, req.session.u.name, createdAt);
+      const product = db.prepare("SELECT * FROM products WHERE id=?").get(x.p.id);
+      if (product.track && product.stock < x.qty) throw new Error("Stock insuficiente: " + product.name);
+      if (product.track) {
+        cogsSum += x.qty * (product.avg_cost || product.cost || 0);
+        db.prepare("UPDATE products SET stock=stock-? WHERE id=?").run(x.qty, product.id);
+        db.prepare("INSERT INTO moves(product_id,kind,qty,note,status,user_name,created) VALUES(?,?,?,?,'active',?,?)").run(product.id, "venda", -x.qty, "Venda #" + z.lastInsertRowid, req.session.u.name, createdAt);
       }
+      const itemId = db.prepare("SELECT id FROM items WHERE sale_id=? AND product_id=?").get(z.lastInsertRowid, x.p.id).id;
       for (const r of recipeStmt.all(x.p.id)) {
         const used = r.qty_per_unit * x.qty;
+        const supply = db.prepare("SELECT stock FROM supplies WHERE id=?").get(r.supply_id);
+        if (!supply || supply.stock < used) throw new Error("Stock insuficiente do insumo: " + r.supply_name);
         cogsSum += used * (r.avg_cost || 0);
         db.prepare("UPDATE supplies SET stock=stock-? WHERE id=?").run(used, r.supply_id);
+        db.prepare("INSERT INTO sale_consumptions(sale_id,item_id,supply_id,supply_name,qty,unit_cost,created) VALUES(?,?,?,?,?,?,?)").run(z.lastInsertRowid,itemId,r.supply_id,r.supply_name,used,r.avg_cost||0,createdAt);
         db.prepare("INSERT INTO moves(supply_id,kind,qty,note,status,user_name,created) VALUES(?,?,?,?,'active',?,?)").run(r.supply_id, "consumo_receita", -used, "Venda #" + z.lastInsertRowid, req.session.u.name, createdAt);
       }
     }
     db.prepare("UPDATE sales SET cogs_amount=? WHERE id=?").run(cogsSum, z.lastInsertRowid);
     return { id: z.lastInsertRowid, cogs_amount: cogsSum };
-  })();
+    })();
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
 
   res.json({ id: result.id, total, cogs_amount: result.cogs_amount, amount_paid, change_amount, status });
 });
@@ -932,9 +1148,21 @@ app.post("/api/sales/:id/settle", auth, (req, res) => {
   if (s.status !== "pending") return res.status(400).json({ error: "Este pedido não está pendente." });
   const allowed = ["cash", "mpesa", "emola", "card", "other"];
   const pay = allowed.includes(req.body.payment) ? req.body.payment : "cash";
-  const amount_paid = pay === "cash" ? Number(req.body.amount_paid) || s.total : s.total;
+  const amount_paid = pay === "cash"
+    ? (req.body.amount_paid === undefined || req.body.amount_paid === "" ? Number(s.total) : Number(req.body.amount_paid))
+    : Number(s.total);
+  if (!Number.isFinite(amount_paid) || amount_paid < Number(s.total)) {
+    return res.status(400).json({ error: "O pagamento recebido deve cobrir o total em dívida." });
+  }
   const change_amount = pay === "cash" ? Math.max(0, amount_paid - s.total) : 0;
-  db.prepare("UPDATE sales SET status='paid', payment=?, amount_paid=?, change_amount=?, paid_at=CURRENT_TIMESTAMP WHERE id=?").run(pay, amount_paid, change_amount, s.id);
+  try {
+    db.transaction(() => {
+      const current = db.prepare("SELECT status FROM sales WHERE id=?").get(s.id);
+      if (!current || current.status !== "pending") throw new Error("O pedido já foi liquidado.");
+      db.prepare("UPDATE sales SET status='paid', payment=?, amount_paid=?, change_amount=?, paid_at=CURRENT_TIMESTAMP WHERE id=?")
+        .run(pay, amount_paid, change_amount, s.id);
+    })();
+  } catch (e) { return res.status(409).json({ error: e.message }); }
   res.json({ ok: true, change_amount });
 });
 
@@ -954,8 +1182,6 @@ app.post("/api/sales/:id/void", auth, owner, (req, res) => {
   if (s.status === "voided") return res.status(400).json({ error: "Esta venda já foi anulada." });
   const reason = (req.body.reason || "Estorno contabilístico").trim();
   const items = db.prepare("SELECT * FROM items WHERE sale_id=?").all(s.id);
-  const recipeStmt = db.prepare("SELECT supply_id, qty_per_unit FROM product_recipes WHERE product_id=?");
-
   db.transaction(() => {
     for (const it of items) {
       const p = db.prepare("SELECT * FROM products WHERE id=?").get(it.product_id);
@@ -964,11 +1190,11 @@ app.post("/api/sales/:id/void", auth, owner, (req, res) => {
         db.prepare("INSERT INTO moves(product_id,kind,qty,note,status,user_name) VALUES(?,?,?,?,'active',?)")
           .run(p.id, "estorno_venda", it.qty, `Estorno Venda #${s.id} (${reason})`, req.session.u.name);
       }
-      for (const r of recipeStmt.all(it.product_id)) {
-        const back = r.qty_per_unit * it.qty;
-        db.prepare("UPDATE supplies SET stock=stock+? WHERE id=?").run(back, r.supply_id);
+      const consumed = db.prepare("SELECT * FROM sale_consumptions WHERE sale_id=? AND item_id=?").all(s.id,it.id);
+      for (const r of consumed) {
+        db.prepare("UPDATE supplies SET stock=stock+? WHERE id=?").run(r.qty,r.supply_id);
         db.prepare("INSERT INTO moves(supply_id,kind,qty,note,status,user_name) VALUES(?,?,?,?,'active',?)")
-          .run(r.supply_id, "estorno_receita", back, `Estorno Venda #${s.id} (${reason})`, req.session.u.name);
+          .run(r.supply_id,"estorno_receita",r.qty,`Estorno Venda #${s.id} (${reason})`,req.session.u.name);
       }
     }
     db.prepare("UPDATE sales SET status='voided', voided_at=CURRENT_TIMESTAMP, void_reason=? WHERE id=?").run(reason, s.id);
@@ -977,8 +1203,9 @@ app.post("/api/sales/:id/void", auth, owner, (req, res) => {
 });
 
 app.get("/api/dashboard", auth, (req, res) => {
-  const d = new Date().toISOString().slice(0, 10);
+  const d = maputoDateKey();
   const v = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) total, COALESCE(SUM(cogs_amount),0) cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))=date(?)").get(d);
+  const cashSales = db.prepare("SELECT COALESCE(SUM(total),0) n FROM sales WHERE status='paid' AND payment='cash' AND date(COALESCE(paid_at,created))=date(?)").get(d).n;
   const pend = db.prepare("SELECT COUNT(*) count, COALESCE(SUM(total),0) total FROM sales WHERE status='pending'").get();
   const isOwner = req.session.u.role === "owner";
   const expCash = isOwner ? db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE status='active' AND source='cash' AND date(created)=date(?)").get(d).n : 0;
@@ -993,42 +1220,41 @@ app.get("/api/dashboard", auth, (req, res) => {
   res.json({
     ...v, pending_total: pend.total, pending_count: pend.count, expenses_cash: expCash,
     purchases_cash: purchasesCash, purchases_total: purchasesTotal, total_debt: debtSum,
-    cash_balance_day: v.total - expCash - purchasesCash, eggs_used_today: eggsUsedToday,
+    cash_balance_day: cashSales - expCash - purchasesCash, cash_sales_day: cashSales, eggs_used_today: eggsUsedToday,
     stock_drinks_total: stockDrinksTotal, low: [...lowProducts, ...lowSupplies]
   });
 });
 
 app.get("/api/reports/cogs", auth, (req, res) => {
   const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
-  const sinceExpr = `-${days} days`;
-  const salesSum = db.prepare("SELECT COALESCE(SUM(total),0) revenue, COALESCE(SUM(cogs_amount),0) recipe_cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))>=date('now',?)").get(sinceExpr);
+  const sinceDate = addDaysIso(maputoDateKey(), -(days - 1));
+  const salesSum = db.prepare("SELECT COALESCE(SUM(total),0) revenue, COALESCE(SUM(cogs_amount),0) recipe_cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))>=date(?)").get(sinceDate);
   const sharedPurchases = db.prepare(`
     SELECT s.id, s.name, s.unit, COALESCE(SUM(m.unit_cost),0) spent
     FROM moves m JOIN supplies s ON s.id=m.supply_id
-    WHERE m.status='active' AND m.kind='compra' AND s.shared_pool=1 AND date(m.created)>=date('now',?)
+    WHERE m.status='active' AND m.kind='compra' AND s.shared_pool=1 AND date(m.created)>=date(?)
     GROUP BY s.id
-  `).all(sinceExpr);
+  `).all(sinceDate);
   const totalSharedSpent = sharedPurchases.reduce((a, r) => a + r.spent, 0);
-  const purchasesCash = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND source='cash' AND date(created)>=date('now',?)").get(sinceExpr).n;
-  const purchasesFunder = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND source='funder' AND date(created)>=date('now',?)").get(sinceExpr).n;
-  const expensesSum = db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE status='active' AND date(created)>=date('now',?)").get(sinceExpr).n;
+  const purchasesCash = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND source='cash' AND date(created)>=date(?)").get(sinceDate).n;
+  const purchasesFunder = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND source='funder' AND date(created)>=date(?)").get(sinceDate).n;
+  const expensesSum = db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE status='active' AND date(created)>=date(?)").get(sinceDate).n;
   const byCategory = db.prepare(`
     SELECT p.category, COALESCE(SUM(i.qty),0) units, COALESCE(SUM(i.total),0) revenue
     FROM items i JOIN sales s ON s.id=i.sale_id JOIN products p ON p.id=i.product_id
-    WHERE s.status='paid' AND date(COALESCE(s.paid_at,s.created))>=date('now',?)
+    WHERE s.status='paid' AND date(COALESCE(s.paid_at,s.created))>=date(?)
     GROUP BY p.category ORDER BY revenue DESC
-  `).all(sinceExpr);
-
+  `).all(sinceDate);
   const allocatedCategories = byCategory.map((c) => {
     const share = salesSum.revenue > 0 ? c.revenue / salesSum.revenue : 0;
-    const allocatedShared = totalSharedSpent * share;
-    return { ...c, share, allocated_shared: allocatedShared, estimated_margin: c.revenue - allocatedShared };
+    const allocatedRecipeCogs = salesSum.recipe_cogs * share;
+    return { ...c, share, allocated_recipe_cogs: allocatedRecipeCogs, estimated_margin: c.revenue - allocatedRecipeCogs };
   });
-
   res.json({
-    days, revenue: salesSum.revenue, recipe_cogs: salesSum.recipe_cogs, purchases_cash: purchasesCash,
-    purchases_funder: purchasesFunder, shared_purchases_total: totalSharedSpent, expenses_total: expensesSum,
-    estimated_net_profit: salesSum.revenue - salesSum.recipe_cogs - totalSharedSpent - expensesSum,
+    days, since_date: sinceDate, revenue: salesSum.revenue, recipe_cogs: salesSum.recipe_cogs,
+    purchases_cash: purchasesCash, purchases_funder: purchasesFunder,
+    shared_purchases_total: totalSharedSpent, expenses_total: expensesSum,
+    estimated_net_profit: salesSum.revenue - salesSum.recipe_cogs - expensesSum,
     categories: allocatedCategories
   });
 });
@@ -1083,11 +1309,12 @@ app.post("/api/expenses/:id/void", auth, owner, (req, res) => {
 app.post("/api/stock", auth, (req, res) => {
   const b = req.body;
   const kind = b.kind || "compra";
-  const newName = (b.new_name || "").trim();
+  if (!["compra", "perda", "acerto"].includes(kind)) return res.status(400).json({ error: "Tipo de movimento de bebida inválido." });
+  const newName = String(b.new_name || "").trim();
   const newPack = (b.new_packaging || "").trim();
   const newPrice = Number(b.new_price) || 0;
   const cat = ["Refresco", "Água", "Sumo"].includes(b.new_category) ? b.new_category : "Refresco";
-  const createdAt = normalizeDateInput(b.date) || new Date().toISOString().replace("T", " ").slice(0, 19);
+  const createdAt = normalizeDateInput(b.date) || maputoDateTimeKey();
 
   try {
     const out = db.transaction(() => {
@@ -1109,18 +1336,19 @@ app.post("/api/stock", auth, (req, res) => {
       }
 
       const qty = Number(b.qty);
-      if (!p || !Number.isInteger(qty) || qty < 1) throw new Error("Dados inválidos");
+      if (!p || !Number.isSafeInteger(qty) || qty < 1) throw new Error("Quantidade de bebida inválida.");
       const delta = kind === "perda" ? -qty : qty;
       if (p.stock + delta < 0) throw new Error("Stock não pode ficar negativo");
 
-      const costTotal = kind === "compra" ? Number(b.unit_cost) || 0 : 0;
+      const costTotal = kind === "compra" ? Number(b.unit_cost) : 0;
+      if (kind === "compra" && (!Number.isFinite(costTotal) || costTotal < 0)) throw new Error("Indique um custo total de compra válido.");
       const source = b.source === "funder" ? "funder" : "cash";
       const funder_id = source === "funder" && kind === "compra" ? Number(b.funder_id) || null : null;
       const interest_rate = source === "funder" && kind === "compra" ? Math.max(0, Number(b.interest_rate) || 0) : 0;
       const due_date = source === "funder" && kind === "compra" ? (b.due_date || "").trim() : "";
       if (source === "funder" && kind === "compra" && !funder_id) throw new Error("Selecione o financiador para compra fora do caixa.");
 
-      const newAvg = kind === "compra" ? calcWeightedAvg(p.stock, p.avg_cost || p.cost || 0, qty, costTotal) : (p.avg_cost || 0);
+      const newAvg = kind === "compra" ? calcWeightedAverageFromTotalCost(p.stock, p.avg_cost || p.cost || 0, qty, costTotal) : (p.avg_cost || 0);
 
       db.prepare("UPDATE products SET track=1, stock=stock+?, avg_cost=? WHERE id=?").run(delta, newAvg, p.id);
       const mv = db.prepare("INSERT INTO moves(product_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,user_name,created) VALUES(?,?,?,?,?,?,?,?,'active',?,?)")
@@ -1146,8 +1374,9 @@ app.get("/api/supplies", auth, (req, res) => res.json(db.prepare("SELECT * FROM 
 app.post("/api/supplies/move", auth, (req, res) => {
   const b = req.body;
   const kind = b.kind || "compra";
-  const newSupName = (b.new_name || "").trim();
-  const createdAt = normalizeDateInput(b.date) || new Date().toISOString().replace("T", " ").slice(0, 19);
+  if (!["compra", "uso", "perda"].includes(kind)) return res.status(400).json({ error: "Tipo de movimento de insumo inválido." });
+  const newSupName = String(b.new_name || "").trim();
+  const createdAt = normalizeDateInput(b.date) || maputoDateTimeKey();
 
   try {
     const out = db.transaction(() => {
@@ -1167,18 +1396,19 @@ app.post("/api/supplies/move", auth, (req, res) => {
       }
 
       const qty = Number(b.qty);
-      if (!s || !qty || qty <= 0) throw new Error("Dados de insumo inválidos.");
+      if (!s || !Number.isFinite(qty) || qty <= 0 || qty > 1000000) throw new Error("Quantidade de insumo inválida.");
       const delta = kind === "uso" || kind === "perda" ? -qty : qty;
       if (s.stock + delta < 0) throw new Error("Stock do insumo não pode ficar negativo.");
 
-      const costTotal = kind === "compra" ? Number(b.unit_cost) || 0 : 0;
+      const costTotal = kind === "compra" ? Number(b.unit_cost) : 0;
+      if (kind === "compra" && (!Number.isFinite(costTotal) || costTotal < 0)) throw new Error("Indique um custo total de compra válido.");
       const source = b.source === "funder" ? "funder" : "cash";
       const funder_id = source === "funder" && kind === "compra" ? Number(b.funder_id) || null : null;
       const interest_rate = source === "funder" && kind === "compra" ? Math.max(0, Number(b.interest_rate) || 0) : 0;
       const due_date = source === "funder" && kind === "compra" ? (b.due_date || "").trim() : "";
       if (source === "funder" && kind === "compra" && !funder_id) throw new Error("Selecione o financiador para compra fora do caixa.");
 
-      const newAvg = kind === "compra" ? calcWeightedAvg(s.stock, s.avg_cost || 0, qty, costTotal) : (s.avg_cost || 0);
+      const newAvg = kind === "compra" ? calcWeightedAverageFromTotalCost(s.stock, s.avg_cost || 0, qty, costTotal) : (s.avg_cost || 0);
 
       db.prepare("UPDATE supplies SET stock=stock+?, avg_cost=? WHERE id=?").run(delta, newAvg, s.id);
       const mv = db.prepare("INSERT INTO moves(supply_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,user_name,created) VALUES(?,?,?,?,?,?,?,?,'active',?,?)")
@@ -1224,6 +1454,7 @@ app.patch("/api/moves/:id", auth, owner, (req, res) => {
   if (!m) return res.status(404).json({ error: "Movimento não encontrado." });
   if (m.status === "voided") return res.status(400).json({ error: "Movimento já anulado." });
   if (m.kind === "venda" || m.kind === "consumo_receita" || m.kind.startsWith("estorno_")) return res.status(400).json({ error: "Movimentos automáticos não podem ser editados aqui." });
+  if (m.kind === "compra") return res.status(409).json({ error: "Compras registadas são imutáveis para proteger o custo médio. Registe um movimento correctivo separado, com observação." });
 
   const newAbsQty = Number(req.body.qty);
   if (!newAbsQty || newAbsQty <= 0) return res.status(400).json({ error: "Quantidade inválida." });
@@ -1257,6 +1488,7 @@ app.post("/api/moves/:id/void", auth, owner, (req, res) => {
   if (!m) return res.status(404).json({ error: "Movimento não encontrado." });
   if (m.status === "voided") return res.status(400).json({ error: "Movimento já está anulado." });
   if (m.kind === "venda" || m.kind === "consumo_receita" || m.kind.startsWith("estorno_")) return res.status(400).json({ error: "Use 'Estornar' no Histórico para vendas." });
+  if (m.kind === "compra") return res.status(409).json({ error: "Compras registadas não podem ser anuladas directamente porque isso exige recalcular o custo médio histórico. Registe um movimento correctivo separado." });
   const reason = (req.body.reason || "Erro de lançamento").trim();
 
   try {

@@ -192,7 +192,7 @@
             <label class="field">Tipo<select id="sk"><option value="compra">Entrada / Compra</option><option value="perda">Perda / Quebra</option><option value="acerto">Acerto positivo</option></select></label>
             <label class="field">Data da compra<input id="sdateMove" type="date"></label>
             <label class="field">Quantidade *<input id="sq" type="number" min="1"></label>
-            <label class="field">Valor da compra (MT)<input id="scost" type="number" placeholder="0"></label>
+            <label class="field">Valor total da compra (MT)<input id="scost" type="number" placeholder="0"></label>
             <label class="field">Origem<select id="ssource" onchange="toggleFunder('s')"><option value="cash">Caixa</option><option value="funder">Fora do caixa (Financiador)</option></select></label>
             <label class="field hide" id="sfunderWrap">Financiador<select id="sfunder"></select></label>
             <label class="field hide" id="srateWrap">Juro (%)<input id="srate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
@@ -220,7 +220,7 @@
             <label class="field">Tipo<select id="supKind"><option value="compra">Entrada / Compra</option><option value="uso">Saída (Uso cozinha)</option><option value="perda">Perda / Estrago</option></select></label>
             <label class="field">Data da compra<input id="supDateMove" type="date"></label>
             <label class="field">Quantidade *<input id="supQty" type="number" step="0.5" min="0.5"></label>
-            <label class="field">Valor da compra (MT)<input id="supCost" type="number" placeholder="0"></label>
+            <label class="field">Valor total da compra (MT)<input id="supCost" type="number" placeholder="0"></label>
             <label class="field">Origem<select id="supSource" onchange="toggleFunder('sup')"><option value="cash">Caixa</option><option value="funder">Fora do caixa (Financiador)</option></select></label>
             <label class="field hide" id="supfunderWrap">Financiador<select id="supfunder"></select></label>
             <label class="field hide" id="suprateWrap">Juro (%)<input id="suprate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
@@ -234,7 +234,7 @@
 
         <div class="box" style="overflow-x:auto">
           <h3 style="margin-top:0">3. Diário de Movimentos & Estornos</h3>
-          <table><thead><tr><th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th><th>Valor</th><th>Origem</th><th>Estado</th><th>Responsável</th><th>Obs.</th><th>Ações</th></tr></thead><tbody id="moveRows"></tbody></table>
+          <table><thead><tr><th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th><th>Custo total</th><th>Origem</th><th>Estado</th><th>Responsável</th><th>Obs.</th><th>Ações</th></tr></thead><tbody id="moveRows"></tbody></table>
         </div>
       </section>
 
@@ -364,8 +364,8 @@
         </div>
 
         <div class="box" style="overflow-x:auto">
-          <h3 style="margin-top:0">Rateio proporcional de consumíveis por categoria</h3>
-          <table><thead><tr><th>Categoria</th><th>Unidades</th><th>Receita</th><th>Peso</th><th>Rateio consumíveis</th><th>Margem estimada</th></tr></thead><tbody id="repCatRows"></tbody></table>
+          <h3 style="margin-top:0">Margem estimada por categoria (CMV proporcional)</h3>
+          <table><thead><tr><th>Categoria</th><th>Unidades</th><th>Receita</th><th>Peso</th><th>CMV alocado</th><th>Margem estimada</th></tr></thead><tbody id="repCatRows"></tbody></table>
         </div>
       </section>
 
@@ -735,12 +735,12 @@
       const isOwner = me.role === 'owner';
       $('moveRows').innerHTML = a.map(m => {
         const isVoid = m.status === 'voided';
-        const canEdit = isOwner && !isVoid && !['venda', 'consumo_receita'].includes(m.kind) && !m.kind.startsWith('estorno_');
+        const canEdit = isOwner && !isVoid && m.kind !== 'compra' && !['venda', 'consumo_receita'].includes(m.kind) && !m.kind.startsWith('estorno_');
         const origin = m.source === 'funder' ? `Dívida (${m.funder_name || 'Financiador'})` : 'Caixa';
         const actions = [
           isOwner ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMoveDate(${m.id},${JSON.stringify(m.created || '')})">Data</button>` : '',
           canEdit ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMove(${m.id},${Math.abs(m.qty)},${m.unit_cost || 0},${JSON.stringify(m.note || '')})">Editar</button>` : '',
-          canEdit ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>` : ''
+          canEdit ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>` : (isOwner && !isVoid && m.kind === 'compra' ? '<span class="muted" title="Protege o custo médio">Compra protegida</span>' : '')
         ].filter(Boolean).join(' ') || '-';
         return `<tr class="${isVoid ? 'voided' : ''}"><td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.packaging || '-'}</td><td>${m.kind}</td><td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${origin}</td><td>${isVoid ? '<span class="badge b-void">Anulado</span>' : '<span class="badge b-paid">Ativo</span>'}</td><td>${m.user_name || '-'}</td><td>${m.note || '-'}</td><td>${actions}</td></tr>`;
       }).join('') || '<tr><td colspan="11" class="muted">Sem movimentos.</td></tr>';
@@ -763,7 +763,7 @@
         confirmText: 'Guardar alteração',
         html: `
           <label class="field">Quantidade<input id="dlgMvQty" type="number" step="0.5" min="0.5" value="${qtyAtual}"></label>
-          <label class="field">Valor da compra (MT)<input id="dlgMvCost" type="number" value="${costAtual}"></label>
+          <label class="field">Valor total da compra (MT)<input id="dlgMvCost" type="number" value="${costAtual}"></label>
           <label class="field">Observação<input id="dlgMvNote" value="${String(noteAtual || '').replace(/"/g, '&quot;')}"></label>
         `,
         onConfirm: async () => {
@@ -790,7 +790,7 @@
       const rows = await api('/api/obligations');
       const freqLabel = { monthly: 'Mensal', weekly: 'Semanal', once: 'Pontual' };
       const urgBadge = { overdue: '<span class="badge b-overdue">Atrasado</span>', today: '<span class="badge b-today">Vence hoje</span>', soon: '<span class="badge b-soon">Próximo</span>', ok: '<span class="badge b-ok">Agendado</span>' };
-      $('obRows').innerHTML = rows.map(o => `<tr><td><b>${o.due_date || '-'}</b></td><td>${o.status === 'paid' ? '<span class="badge b-paid">Pago</span>' : (urgBadge[o.urgency] || '')}</td><td>${o.category}</td><td><b>${o.title}</b></td><td>${o.beneficiary || '-'}</td><td>${freqLabel[o.frequency] || o.frequency}</td><td>${fmt(o.amount)}</td><td>${o.status !== 'paid' ? `<button class="ok" style="padding:4px 8px;font-size:12px" onclick="payObligation(${o.id},${o.amount})">Pagar</button>` : ''} <button class="gray" style="padding:4px 8px;font-size:12px" onclick="delObligation(${o.id})">×</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">Sem obrigações cadastradas.</td></tr>';
+      $('obRows').innerHTML = rows.map(o => { const paid = Number(o.paid_amount || 0); const balance = Math.max(0, Number(o.amount || 0) - paid); return `<tr><td><b>${o.due_date || '-'}</b></td><td>${o.status === 'paid' ? '<span class="badge b-paid">Pago</span>' : (urgBadge[o.urgency] || '')}</td><td>${o.category}</td><td><b>${o.title}</b></td><td>${o.beneficiary || '-'}</td><td>${freqLabel[o.frequency] || o.frequency}</td><td>${fmt(o.amount)}<small class="muted" style="display:block">Pago: ${fmt(paid)} · Falta: ${fmt(balance)}</small></td><td>${o.status !== 'paid' ? `<button class="ok" style="padding:4px 8px;font-size:12px" onclick="payObligation(${o.id},${balance})">Pagar</button>` : ''} <button class="gray" style="padding:4px 8px;font-size:12px" onclick="delObligation(${o.id})">×</button></td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">Sem obrigações cadastradas.</td></tr>';
     }
     async function createObligation() {
       try {
@@ -832,7 +832,9 @@
       $('funderRows').innerHTML = d.funders.map(f => `<tr><td><b>${f.name}</b></td><td>${f.kind}</td><td>${fmt(f.principal_balance)}</td><td>${fmt(f.interest_balance)}</td><td><b>${fmt((f.principal_balance || 0) + (f.interest_balance || 0))}</b></td><td>${f.default_rate || 0}%</td><td><button class="gray" style="padding:4px 8px;font-size:12px" onclick="editFunderRate(${f.id},${f.default_rate || 0})">Editar %</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Sem financiadores cadastrados.</td></tr>';
       const labels = { funding: 'Compra/Empréstimo', interest: 'Juro aplicado', payment: 'Pagamento/Abate', void: 'Estorno' };
       $('debtEntryRows').innerHTML = d.entries.map(e => {
-        const act = e.entry_type === 'funding' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="editEntryRate(${e.id},${e.rate_percent || 0})">Corrigir %</button>` : '-';
+        const act = e.entry_type === 'funding' && e.ref_table === 'loan'
+          ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editLoanEntry(${e.id},${JSON.stringify(e.created).replace(/"/g, '&quot;')},${Number(e.principal_delta)||0},${Number(e.rate_percent)||0},${JSON.stringify(e.due_date||'').replace(/"/g, '&quot;')},${JSON.stringify(e.note||'').replace(/"/g, '&quot;')})">Editar</button> <button class="danger" style="padding:4px 8px;font-size:12px" onclick="deleteLoanEntry(${e.id})">Apagar</button>`
+          : (e.entry_type === 'funding' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="editEntryRate(${e.id},${e.rate_percent || 0})">Corrigir %</button>` : '-');
         return `<tr><td>${e.created}</td><td><b>${e.due_date || '-'}</b></td><td>${e.funder_name}</td><td>${labels[e.entry_type] || e.entry_type}</td><td>${fmt(e.principal_delta)}</td><td>${fmt(e.interest_delta)}</td><td>${e.rate_percent ? e.rate_percent + '%' : '-'}</td><td>${e.payment_method || '-'}</td><td>${e.note || '-'}</td><td>${e.user_name || '-'}</td><td>${act}</td></tr>`;
       }).join('') || '<tr><td colspan="11" class="muted">Sem operações de dívida.</td></tr>';
     }
@@ -846,6 +848,33 @@
           await loadDebts();
         }
       });
+    }
+    async function editLoanEntry(id, date, amount, rate, dueDate, note) {
+      const dateValue = String(date || '').slice(0, 10);
+      openDialog({
+        title: 'Editar registo de financiamento',
+        confirmText: 'Guardar alterações',
+        html: `<label class="field">Data do registo<input id="dlgLoanDate" type="date" value="${dateValue}"></label>
+          <label class="field">Valor financiado (MT)<input id="dlgLoanAmount" type="number" min="0.01" step="0.01" value="${amount}"></label>
+          <label class="field">Juros (%)<input id="dlgLoanRate" type="number" min="0" step="0.01" value="${rate}"></label>
+          <label class="field">Data prevista de pagamento<input id="dlgLoanDue" type="date" value="${String(dueDate || '').slice(0,10)}"></label>
+          <label class="field">Descrição / observação<input id="dlgLoanNote" value="${String(note || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></label>`,
+        onConfirm: async () => {
+          await api('/api/funders/entries/' + id, { method: 'PATCH', body: JSON.stringify({
+            date: $('dlgLoanDate').value, amount: Number($('dlgLoanAmount').value),
+            rate_percent: Number($('dlgLoanRate').value), due_date: $('dlgLoanDue').value,
+            note: $('dlgLoanNote').value
+          }) });
+          await load(); await loadDebts();
+        }
+      });
+    }
+    async function deleteLoanEntry(id) {
+      if (!confirm('Tem a certeza de que pretende apagar este registo de financiamento? O capital e os juros serão retirados do saldo do financiador.')) return;
+      try {
+        await api('/api/funders/entries/' + id, { method: 'DELETE' });
+        await load(); await loadDebts();
+      } catch (e) { alert(e.message); }
     }
     async function editEntryRate(entryId, currentRate) {
       openDialog({
@@ -896,8 +925,8 @@
     }
     async function loadReport() {
       const days = $('repDays').value, r = await api('/api/reports/cogs?days=' + days); lastReport = r;
-      $('repMetrics').innerHTML = `<div class="metric"><small>Receita</small><strong>${fmt(r.revenue)}</strong></div><div class="metric"><small>Compras (Caixa / Dívida)</small><strong>${fmt(r.purchases_cash)} / ${fmt(r.purchases_funder)}</strong></div><div class="metric"><small>CMV Receitas</small><strong>${fmt(r.recipe_cogs)}</strong></div><div class="metric"><small>Despesas</small><strong>${fmt(r.expenses_total)}</strong></div><div class="metric"><small>Resultado estimado</small><strong>${fmt(r.estimated_net_profit)}</strong></div>`;
-      $('repCatRows').innerHTML = (r.categories || []).map(c => `<tr><td>${c.category}</td><td>${c.units}</td><td>${fmt(c.revenue)}</td><td>${(c.share * 100).toFixed(1)}%</td><td>${fmt(c.allocated_shared)}</td><td>${fmt(c.estimated_margin)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sem vendas no período.</td></tr>';
+      $('repMetrics').innerHTML = `<div class="metric"><small>Receita</small><strong>${fmt(r.revenue)}</strong></div><div class="metric"><small>Compras registadas (Caixa / Dívida)</small><strong>${fmt(r.purchases_cash)} / ${fmt(r.purchases_funder)}</strong></div><div class="metric"><small>CMV Receitas</small><strong>${fmt(r.recipe_cogs)}</strong></div><div class="metric"><small>Despesas</small><strong>${fmt(r.expenses_total)}</strong></div><div class="metric"><small>Resultado estimado</small><strong>${fmt(r.estimated_net_profit)}</strong></div>`;
+      $('repCatRows').innerHTML = (r.categories || []).map(c => `<tr><td>${c.category}</td><td>${c.units}</td><td>${fmt(c.revenue)}</td><td>${(c.share * 100).toFixed(1)}%</td><td>${fmt(c.allocated_recipe_cogs)}</td><td>${fmt(c.estimated_margin)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sem vendas no período.</td></tr>';
       if (me.role === 'owner') {
         const h = await api('/api/business-health?days=' + days);
         const cls = h.status === 'Saudável' ? 'b-ok' : (h.status === 'Atenção' ? 'b-soon' : 'b-overdue');

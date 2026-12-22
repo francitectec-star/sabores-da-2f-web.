@@ -1,0 +1,35 @@
+name: Sabores da 2F checks
+
+on:
+  push:
+    branches: [main, hardening/finance-stock-security]
+  pull_request:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Check backend syntax
+        run: node --check server.js
+      - name: Check inline frontend scripts
+        run: |
+          python3 - <<'PY'
+          import re
+          html = open("public/index.html", encoding="utf-8").read()
+          scripts = re.findall(r"<script(?:\s[^>]*)?>([\s\S]*?)</script>", html, re.I)
+          if not scripts:
+              raise SystemExit("No inline scripts found")
+          for i, script in enumerate(scripts):
+              open(f"/tmp/frontend-{i}.js", "w", encoding="utf-8").write(script)
+          print(f"Extracted {len(scripts)} inline script(s)")
+          PY
+          for f in /tmp/frontend-*.js; do node --check "$f"; done
+      - name: Run regression contract tests
+        run: npm test
