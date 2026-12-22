@@ -37,6 +37,7 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     const headers = {};
     if (body !== undefined) headers["content-type"] = "application/json";
     if (options.auth !== false && cookie) headers.cookie = cookie;
+    Object.assign(headers, options.headers || {});
     const response = await fetch(base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const setCookie = response.headers.get("set-cookie");
     if (setCookie) cookie = setCookie.split(";")[0];
@@ -75,6 +76,9 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     assert.equal(db.prepare("SELECT stock FROM products WHERE id=?").get(costProduct.data.id).stock, 4);
     const badSupplyMove = await request("/api/supplies/move", { method: "POST", body: { id: 1, kind: "inventado", qty: 1 } });
     assert.equal(badSupplyMove.status, 400);
+    const crossOrigin = await request("/api/stock", { method: "POST", headers: { origin: "https://malicious.example" }, body: { id: costProduct.data.id, kind: "compra", qty: 1, unit_cost: 10 } });
+    assert.equal(crossOrigin.status, 403);
+    assert.equal(db.prepare("SELECT stock FROM products WHERE id=?").get(costProduct.data.id).stock, 4);
     const grouped = await request("/api/sales", { method: "POST", body: { items: [{ id: productId, qty: 1 }, { id: productId, qty: 2 }], payment: "cash" } });
     assert.equal(grouped.status, 200, JSON.stringify(grouped.data));
     assert.equal(grouped.data.total, 150);
@@ -135,6 +139,9 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     assert.equal(backup.status, 200);
     assert.ok(Array.isArray(backup.data.sale_consumptions));
     assert.ok(Array.isArray(backup.data.obligation_payments));
+    const invalidRestore = await request("/api/restore", { method: "POST", body: { products: [{ id: 1 }], sales: [] } });
+    assert.equal(invalidRestore.status, 400);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM products").get().n > 0, true);
     const restoreCurrent = await request("/api/restore", { method: "POST", body: backup.data });
     assert.equal(restoreCurrent.status, 200, JSON.stringify(restoreCurrent.data));
     const legacy = { products: [{ id: 91001, name: "Produto backup antigo", category: "Água", packaging: "", price: 25, stock: 4, track: 1 }], sales: [] };
