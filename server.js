@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS debt_entries(
   principal_delta REAL DEFAULT 0,
   interest_delta REAL DEFAULT 0,
   rate_percent REAL DEFAULT 0,
+  due_date TEXT DEFAULT '',
   payment_method TEXT DEFAULT '',
   ref_table TEXT DEFAULT '',
   ref_id INTEGER,
@@ -83,14 +84,14 @@ CREATE TABLE IF NOT EXISTS debt_entries(
 CREATE TABLE IF NOT EXISTS obligations(
   id INTEGER PRIMARY KEY,
   title TEXT,
-  category TEXT DEFAULT 'Outros', -- Salários | Renda | Água | Energia | Financiamento | Outros
+  category TEXT DEFAULT 'Outros',
   amount REAL DEFAULT 0,
-  frequency TEXT DEFAULT 'monthly', -- monthly | weekly | once
-  due_date TEXT, -- YYYY-MM-DD
-  source TEXT DEFAULT 'cash', -- cash | funder
+  frequency TEXT DEFAULT 'monthly',
+  due_date TEXT,
+  source TEXT DEFAULT 'cash',
   funder_id INTEGER,
   beneficiary TEXT DEFAULT '',
-  status TEXT DEFAULT 'pending', -- pending | paid | paused
+  status TEXT DEFAULT 'pending',
   last_paid_at TEXT,
   notes TEXT DEFAULT '',
   created TEXT DEFAULT CURRENT_TIMESTAMP
@@ -163,6 +164,7 @@ safeAlter("ALTER TABLE supplies ADD COLUMN avg_cost REAL DEFAULT 0");
 safeAlter("ALTER TABLE supplies ADD COLUMN shared_pool INTEGER DEFAULT 0");
 safeAlter("ALTER TABLE product_recipes ADD COLUMN optional INTEGER DEFAULT 0");
 safeAlter("ALTER TABLE product_recipes ADD COLUMN note TEXT DEFAULT ''");
+safeAlter("ALTER TABLE debt_entries ADD COLUMN due_date TEXT DEFAULT ''");
 safeAlter("ALTER TABLE sales ADD COLUMN cogs_amount REAL DEFAULT 0");
 safeAlter("ALTER TABLE sales ADD COLUMN amount_paid INTEGER DEFAULT 0");
 safeAlter("ALTER TABLE sales ADD COLUMN change_amount INTEGER DEFAULT 0");
@@ -186,6 +188,12 @@ safeAlter("ALTER TABLE moves ADD COLUMN status TEXT DEFAULT 'active'");
 safeAlter("ALTER TABLE moves ADD COLUMN voided_at TEXT");
 safeAlter("ALTER TABLE moves ADD COLUMN void_reason TEXT");
 safeAlter("ALTER TABLE moves ADD COLUMN user_name TEXT");
+
+const ownerName = process.env.OWNER_NAME || "Proprietário";
+db.prepare(`
+  INSERT OR IGNORE INTO funders(name, kind, phone, default_rate, principal_balance, interest_balance, active)
+  VALUES(?, 'socio', '', 0, 0, 0, 1)
+`).run(ownerName);
 
 const drinkBrands = [
   "Coca-Cola", "Fanta Laranja", "Fanta Uva", "Fanta Ananás", "Fanta Maçã", "Sprite", "Sparletta"
@@ -281,7 +289,7 @@ if (!db.prepare("SELECT COUNT(*) n FROM product_recipes").get().n) {
 
 if (!db.prepare("SELECT COUNT(*) n FROM users").get().n) {
   db.prepare("INSERT INTO users(name,username,password,role) VALUES(?,?,?,'owner')").run(
-    process.env.OWNER_NAME || "Proprietário",
+    ownerName,
     process.env.OWNER_USERNAME || "admin",
     bcrypt.hashSync(process.env.OWNER_PASSWORD || "MudeEstaSenha123!", 12)
   );
@@ -326,10 +334,11 @@ function addMonthsKeepDay(dateStr, months) {
   return `${ny}-${String(nm).padStart(2, "0")}-${String(nd).padStart(2, "0")}`;
 }
 
-function registerFundingDebt({ funder_id, amount, rate_percent = 0, ref_table = "", ref_id = null, note = "", user_name = "" }) {
+function registerFundingDebt({ funder_id, amount, rate_percent = 0, due_date = "", ref_table = "", ref_id = null, note = "", user_name = "" }) {
   const fid = Number(funder_id);
   const amt = Number(amount) || 0;
   const rate = Math.max(0, Number(rate_percent) || 0);
+  const due = /^\d{4}-\d{2}-\d{2}$/.test(String(due_date || "").trim()) ? String(due_date).trim() : "";
   if (!fid || amt <= 0) throw new Error("Selecione o financiador e um valor válido.");
   const f = db.prepare("SELECT * FROM funders WHERE id=? AND active=1").get(fid);
   if (!f) throw new Error("Financiador inválido ou inativo.");
@@ -339,15 +348,15 @@ function registerFundingDebt({ funder_id, amount, rate_percent = 0, ref_table = 
     .run(amt, interestAmt, fid);
 
   db.prepare(`
-    INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,ref_table,ref_id,note,user_name)
-    VALUES(?,'funding',?,?,?, ?,?,?,?)
-  `).run(fid, amt, 0, rate, ref_table, ref_id, note, user_name);
+    INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name)
+    VALUES(?,'funding',?,?,?,?, ?,?,?,?)
+  `).run(fid, amt, 0, rate, due, ref_table, ref_id, note, user_name);
 
   if (interestAmt > 0) {
     db.prepare(`
-      INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,ref_table,ref_id,note,user_name)
-      VALUES(?,'interest',0,?,?, ?,?,?,?)
-    `).run(fid, interestAmt, rate, ref_table, ref_id, `Juro (${rate}%) · ${note}`, user_name);
+      INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name)
+      VALUES(?,'interest',0,?,?,?, ?,?,?,?)
+    `).run(fid, interestAmt, rate, due, ref_table, ref_id, `Juro (${rate}%) · ${note}`, user_name);
   }
 }
 
@@ -359,8 +368,8 @@ function voidFundingDebt({ ref_table, ref_id, reason = "Estorno", user_name = ""
     db.prepare("UPDATE funders SET principal_balance = MAX(0, principal_balance + ?), interest_balance = MAX(0, interest_balance + ?) WHERE id=?")
       .run(pRev, iRev, e.funder_id);
     db.prepare(`
-      INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,ref_table,ref_id,note,user_name)
-      VALUES(?,'void',?,?,?, ?,?,?,?)
+      INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name)
+      VALUES(?,'void',?,?,?,'', ?,?,?,?)
     `).run(e.funder_id, pRev, iRev, e.rate_percent || 0, ref_table, ref_id, `Estorno: ${reason}`, user_name);
   }
 }
@@ -420,8 +429,8 @@ app.post("/api/restore", auth, owner, (req, res) => {
     for (const r of b.product_recipes || []) insR.run(r.product_id, r.supply_id, r.qty_per_unit ?? 1, r.optional ?? 0, r.note || "");
     const insF = db.prepare("INSERT INTO funders(id,name,kind,phone,default_rate,principal_balance,interest_balance,active,created) VALUES(?,?,?,?,?,?,?,?,?)");
     for (const f of b.funders || []) insF.run(f.id, f.name, f.kind || "pessoa", f.phone || "", f.default_rate || 0, f.principal_balance || 0, f.interest_balance || 0, f.active ?? 1, f.created);
-    const insD = db.prepare("INSERT INTO debt_entries(id,funder_id,entry_type,principal_delta,interest_delta,rate_percent,payment_method,ref_table,ref_id,note,user_name,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
-    for (const d of b.debt_entries || []) insD.run(d.id, d.funder_id, d.entry_type, d.principal_delta || 0, d.interest_delta || 0, d.rate_percent || 0, d.payment_method || "", d.ref_table || "", d.ref_id || null, d.note || "", d.user_name || "", d.created);
+    const insD = db.prepare("INSERT INTO debt_entries(id,funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,payment_method,ref_table,ref_id,note,user_name,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
+    for (const d of b.debt_entries || []) insD.run(d.id, d.funder_id, d.entry_type, d.principal_delta || 0, d.interest_delta || 0, d.rate_percent || 0, d.due_date || "", d.payment_method || "", d.ref_table || "", d.ref_id || null, d.note || "", d.user_name || "", d.created);
     const insO = db.prepare("INSERT INTO obligations(id,title,category,amount,frequency,due_date,source,funder_id,beneficiary,status,last_paid_at,notes,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const o of b.obligations || []) insO.run(o.id, o.title, o.category || "Outros", o.amount || 0, o.frequency || "monthly", o.due_date, o.source || "cash", o.funder_id || null, o.beneficiary || "", o.status || "pending", o.last_paid_at || null, o.notes || "", o.created);
     const insSa = db.prepare("INSERT INTO sales(id,total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,voided_at,void_reason,user_id,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
@@ -436,7 +445,6 @@ app.post("/api/restore", auth, owner, (req, res) => {
   res.json({ ok: true });
 });
 
-// Obrigações fixas & datas de pagamento (Salários, Renda, Água, Energia, Financiamento)
 app.get("/api/obligations", auth, owner, (req, res) => {
   const today = new Date().toISOString().slice(0, 10);
   const rows = db.prepare(`
@@ -494,8 +502,8 @@ app.post("/api/obligations/:id/pay", auth, owner, (req, res) => {
         db.prepare("UPDATE funders SET interest_balance=interest_balance-?, principal_balance=principal_balance-? WHERE id=?")
           .run(payInterest, payPrincipal, f.id);
         db.prepare(`
-          INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,payment_method,ref_table,ref_id,note,user_name)
-          VALUES(?,'payment',?,?,?,'obligations',?,?,?)
+          INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,due_date,payment_method,ref_table,ref_id,note,user_name)
+          VALUES(?,'payment',?,?,'',?, 'obligations',?,?,?)
         `).run(f.id, -payPrincipal, -payInterest, method, o.id, `Pagamento: ${o.title}`, req.session.u.name);
       } else {
         db.prepare("INSERT INTO expenses(description,amount,source,category,status) VALUES(?,?,'cash',?,'active')")
@@ -523,7 +531,6 @@ app.delete("/api/obligations/:id", auth, owner, (req, res) => {
   res.json({ ok: true });
 });
 
-// Central de lembretes (vencimentos, fiado e stock crítico)
 app.get("/api/reminders", auth, (req, res) => {
   const today = new Date().toISOString().slice(0, 10);
   const in7 = addDaysIso(today, 7);
@@ -532,6 +539,14 @@ app.get("/api/reminders", auth, (req, res) => {
   const obligations = isOwner
     ? db.prepare("SELECT id,title,category,amount,due_date,frequency,beneficiary FROM obligations WHERE status='pending' AND due_date<=? ORDER BY due_date ASC").all(in7)
     : [];
+  const loanReminders = isOwner
+    ? db.prepare(`
+        SELECT d.id, d.due_date, d.principal_delta, d.interest_delta, d.note, f.name funder_name
+        FROM debt_entries d JOIN funders f ON f.id=d.funder_id
+        WHERE d.entry_type='funding' AND d.due_date!='' AND d.due_date<=?
+        ORDER BY d.due_date ASC LIMIT 30
+      `).all(in7)
+    : [];
   const pendingSales = db.prepare("SELECT id,customer_name,total,created FROM sales WHERE status='pending' ORDER BY id DESC LIMIT 30").all();
   const lowProducts = db.prepare("SELECT name,stock,minstock FROM products WHERE active=1 AND track=1 AND stock<=minstock").all();
   const lowSupplies = db.prepare("SELECT name,stock,minstock,unit FROM supplies WHERE active=1 AND stock<=minstock").all();
@@ -539,22 +554,14 @@ app.get("/api/reminders", auth, (req, res) => {
   const items = [];
   for (const o of obligations) {
     const level = o.due_date < today ? "overdue" : (o.due_date === today ? "today" : "soon");
-    items.push({
-      type: "obligation",
-      level,
-      date: o.due_date,
-      title: `${o.category}: ${o.title}`,
-      detail: `${o.beneficiary ? o.beneficiary + " · " : ""}${Math.round(o.amount)} MT (${o.frequency})`
-    });
+    items.push({ type: "obligation", level, date: o.due_date, title: `${o.category}: ${o.title}`, detail: `${o.beneficiary ? o.beneficiary + " · " : ""}${Math.round(o.amount)} MT (${o.frequency})` });
+  }
+  for (const l of loanReminders) {
+    const level = l.due_date < today ? "overdue" : (l.due_date === today ? "today" : "soon");
+    items.push({ type: "loan", level, date: l.due_date, title: `Empréstimo · ${l.funder_name}`, detail: `${l.note || "Dívida"} · ${Math.round((l.principal_delta || 0) + (l.interest_delta || 0))} MT` });
   }
   for (const s of pendingSales) {
-    items.push({
-      type: "credit",
-      level: "soon",
-      date: (s.created || "").slice(0, 10),
-      title: `Fiado #${s.id} · ${s.customer_name || "Cliente"}`,
-      detail: `Em aberto: ${Math.round(s.total)} MT`
-    });
+    items.push({ type: "credit", level: "soon", date: (s.created || "").slice(0, 10), title: `Fiado #${s.id} · ${s.customer_name || "Cliente"}`, detail: `Em aberto: ${Math.round(s.total)} MT` });
   }
   for (const p of lowProducts) {
     items.push({ type: "stock", level: p.stock <= 0 ? "overdue" : "today", date: today, title: `Bebida em baixo: ${p.name}`, detail: `Stock ${p.stock} / mín. ${p.minstock}` });
@@ -563,24 +570,15 @@ app.get("/api/reminders", auth, (req, res) => {
     items.push({ type: "stock", level: s.stock <= 0 ? "overdue" : "today", date: today, title: `Insumo em baixo: ${s.name}`, detail: `Stock ${s.stock} ${s.unit} / mín. ${s.minstock}` });
   }
 
-  res.json({
-    today,
-    overdue_count: items.filter((i) => i.level === "overdue").length,
-    today_count: items.filter((i) => i.level === "today").length,
-    soon_count: items.filter((i) => i.level === "soon").length,
-    items
-  });
+  res.json({ today, items });
 });
 
-// Estado atual do negócio + séries para gráficos dinâmicos
 app.get("/api/business-health", auth, owner, (req, res) => {
   const days = Math.max(7, Math.min(90, Number(req.query.days) || 30));
   const sinceExpr = `-${days} days`;
 
   const rev = db.prepare("SELECT COALESCE(SUM(total),0) n, COALESCE(SUM(cogs_amount),0) cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))>=date('now',?)").get(sinceExpr);
-  const expCash = db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE status='active' AND source='cash' AND date(created)>=date('now',?)").get(sinceExpr).n;
   const expAll = db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE status='active' AND date(created)>=date('now',?)").get(sinceExpr).n;
-  const buyCash = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND source='cash' AND date(created)>=date('now',?)").get(sinceExpr).n;
   const buyAll = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND date(created)>=date('now',?)").get(sinceExpr).n;
   const debtTotal = db.prepare("SELECT COALESCE(SUM(principal_balance+interest_balance),0) n FROM funders WHERE active=1").get().n;
   const creditOpen = db.prepare("SELECT COALESCE(SUM(total),0) n FROM sales WHERE status='pending'").get().n;
@@ -619,13 +617,9 @@ app.get("/api/business-health", auth, owner, (req, res) => {
   `).all(sinceExpr, sinceExpr);
 
   const outMap = new Map(dailyOut.map((r) => [r.day, r.outflows]));
-  const daysSet = new Set([...dailySales.map((r) => r.day), ...dailyOut.map((r) => r.day)]);
   const saleMap = new Map(dailySales.map((r) => [r.day, r.revenue]));
-  const series = Array.from(daysSet).sort().map((day) => ({
-    day,
-    revenue: saleMap.get(day) || 0,
-    outflows: outMap.get(day) || 0
-  }));
+  const daysSet = new Set([...dailySales.map((r) => r.day), ...dailyOut.map((r) => r.day)]);
+  const series = Array.from(daysSet).sort().map((day) => ({ day, revenue: saleMap.get(day) || 0, outflows: outMap.get(day) || 0 }));
 
   const expenseBreakdown = db.prepare(`
     SELECT category, COALESCE(SUM(amount),0) total
@@ -634,21 +628,10 @@ app.get("/api/business-health", auth, owner, (req, res) => {
   `).all(sinceExpr);
 
   res.json({
-    days,
-    status,
-    reasons,
-    revenue: rev.n,
-    cogs: rev.cogs,
-    gross_margin_pct: Number(grossMarginPct.toFixed(1)),
-    expenses_period: expAll,
-    purchases_period: buyAll,
-    debt_total: debtTotal,
-    debt_ratio_pct: Number(debtRatio.toFixed(1)),
-    credit_open: creditOpen,
-    monthly_obligations: monthlyObligations,
-    cash_estimate: cashEstimate,
-    series,
-    expense_breakdown: expenseBreakdown
+    days, status, reasons, revenue: rev.n, cogs: rev.cogs,
+    gross_margin_pct: Number(grossMarginPct.toFixed(1)), expenses_period: expAll, purchases_period: buyAll,
+    debt_total: debtTotal, debt_ratio_pct: Number(debtRatio.toFixed(1)), credit_open: creditOpen,
+    monthly_obligations: monthlyObligations, cash_estimate: cashEstimate, series, expense_breakdown: expenseBreakdown
   });
 });
 
@@ -690,11 +673,13 @@ app.post("/api/funders/loan", auth, owner, (req, res) => {
   const funder_id = Number(req.body.funder_id);
   const amount = Number(req.body.amount) || 0;
   const rate_percent = Math.max(0, Number(req.body.rate_percent) || 0);
+  const due_date = (req.body.due_date || "").trim();
   const note = (req.body.note || "Empréstimo externo").trim();
   if (!funder_id || amount <= 0) return res.status(400).json({ error: "Financiador e valor são obrigatórios." });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due_date)) return res.status(400).json({ error: "Indique a data de pagamento do empréstimo." });
   try {
     db.transaction(() => {
-      registerFundingDebt({ funder_id, amount, rate_percent, ref_table: "loan", note, user_name: req.session.u.name });
+      registerFundingDebt({ funder_id, amount, rate_percent, due_date, ref_table: "loan", note, user_name: req.session.u.name });
     })();
     res.json({ ok: true });
   } catch (e) {
@@ -720,8 +705,8 @@ app.post("/api/funders/pay", auth, owner, (req, res) => {
       db.prepare("UPDATE funders SET interest_balance=interest_balance-?, principal_balance=principal_balance-? WHERE id=?")
         .run(payInterest, payPrincipal, funder_id);
       db.prepare(`
-        INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,payment_method,note,user_name)
-        VALUES(?,'payment',?,?, ?,?,?)
+        INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,due_date,payment_method,note,user_name)
+        VALUES(?,'payment',?,?,'', ?,?,?)
       `).run(funder_id, -payPrincipal, -payInterest, payment_method, note, req.session.u.name);
     })();
     res.json({ ok: true });
@@ -730,9 +715,7 @@ app.post("/api/funders/pay", auth, owner, (req, res) => {
   }
 });
 
-app.get("/api/products", auth, (req, res) => {
-  res.json(db.prepare("SELECT * FROM products WHERE active=1 ORDER BY category,name").all());
-});
+app.get("/api/products", auth, (req, res) => res.json(db.prepare("SELECT * FROM products WHERE active=1 ORDER BY category,name").all()));
 
 app.post("/api/products", auth, owner, (req, res) => {
   const b = req.body;
@@ -857,9 +840,7 @@ app.post("/api/sales", auth, (req, res) => {
   res.json({ id: result.id, total, cogs_amount: result.cogs_amount, amount_paid, change_amount, status });
 });
 
-app.get("/api/sales", auth, (req, res) => {
-  res.json(db.prepare("SELECT sales.*,users.name operator FROM sales JOIN users ON users.id=sales.user_id ORDER BY sales.id DESC LIMIT 200").all());
-});
+app.get("/api/sales", auth, (req, res) => res.json(db.prepare("SELECT sales.*,users.name operator FROM sales JOIN users ON users.id=sales.user_id ORDER BY sales.id DESC LIMIT 200").all()));
 
 app.post("/api/sales/:id/settle", auth, (req, res) => {
   const s = db.prepare("SELECT * FROM sales WHERE id=?").get(req.params.id);
@@ -914,21 +895,12 @@ app.get("/api/dashboard", auth, (req, res) => {
   const lowSupplies = db.prepare("SELECT name,stock,minstock,unit FROM supplies WHERE active=1 AND stock<=minstock").all();
   const eggsUsedToday = db.prepare("SELECT COALESCE(ABS(SUM(m.qty)),0) n FROM moves m JOIN supplies s ON s.id=m.supply_id WHERE s.name='Ovos' AND m.status='active' AND m.kind='consumo_receita' AND date(m.created)=date(?)").get(d).n;
   const stockDrinksTotal = db.prepare("SELECT COALESCE(SUM(stock),0) n FROM products WHERE active=1 AND track=1").get().n;
-  const dueSoonCount = isOwner ? db.prepare("SELECT COUNT(*) n FROM obligations WHERE status='pending' AND due_date<=?").get(addDaysIso(d, 7)).n : 0;
 
   res.json({
-    ...v,
-    pending_total: pend.total,
-    pending_count: pend.count,
-    expenses_cash: expCash,
-    purchases_cash: purchasesCash,
-    purchases_total: purchasesTotal,
-    total_debt: debtSum,
-    cash_balance_day: v.total - expCash - purchasesCash,
-    eggs_used_today: eggsUsedToday,
-    stock_drinks_total: stockDrinksTotal,
-    due_soon_count: dueSoonCount,
-    low: [...lowProducts, ...lowSupplies]
+    ...v, pending_total: pend.total, pending_count: pend.count, expenses_cash: expCash,
+    purchases_cash: purchasesCash, purchases_total: purchasesTotal, total_debt: debtSum,
+    cash_balance_day: v.total - expCash - purchasesCash, eggs_used_today: eggsUsedToday,
+    stock_drinks_total: stockDrinksTotal, low: [...lowProducts, ...lowSupplies]
   });
 });
 
@@ -960,13 +932,8 @@ app.get("/api/reports/cogs", auth, (req, res) => {
   });
 
   res.json({
-    days,
-    revenue: salesSum.revenue,
-    recipe_cogs: salesSum.recipe_cogs,
-    purchases_cash: purchasesCash,
-    purchases_funder: purchasesFunder,
-    shared_purchases_total: totalSharedSpent,
-    expenses_total: expensesSum,
+    days, revenue: salesSum.revenue, recipe_cogs: salesSum.recipe_cogs, purchases_cash: purchasesCash,
+    purchases_funder: purchasesFunder, shared_purchases_total: totalSharedSpent, expenses_total: expensesSum,
     estimated_net_profit: salesSum.revenue - salesSum.recipe_cogs - totalSharedSpent - expensesSum,
     categories: allocatedCategories
   });
@@ -979,6 +946,8 @@ app.post("/api/expenses", auth, owner, (req, res) => {
   const source = b.source === "funder" ? "funder" : "cash";
   const funder_id = source === "funder" ? Number(b.funder_id) || null : null;
   const interest_rate = source === "funder" ? Math.max(0, Number(b.interest_rate) || 0) : 0;
+  const due_date = source === "funder" ? (b.due_date || "").trim() : "";
+  if (source === "funder" && !funder_id) return res.status(400).json({ error: "Selecione o financiador para despesas fora do caixa." });
 
   try {
     db.transaction(() => {
@@ -986,7 +955,7 @@ app.post("/api/expenses", auth, owner, (req, res) => {
         .run(b.description.trim(), amount, source, funder_id, interest_rate, b.category || "Operacional");
       if (source === "funder") {
         registerFundingDebt({
-          funder_id, amount, rate_percent: interest_rate, ref_table: "expenses", ref_id: r.lastInsertRowid,
+          funder_id, amount, rate_percent: interest_rate, due_date, ref_table: "expenses", ref_id: r.lastInsertRowid,
           note: `Despesa: ${b.description.trim()}`, user_name: req.session.u.name
         });
       }
@@ -996,13 +965,7 @@ app.post("/api/expenses", auth, owner, (req, res) => {
     res.status(400).json({ error: e.message });
   }
 });
-app.get("/api/expenses", auth, owner, (req, res) => {
-  res.json(db.prepare(`
-    SELECT e.*, f.name funder_name
-    FROM expenses e LEFT JOIN funders f ON f.id=e.funder_id
-    ORDER BY e.id DESC LIMIT 100
-  `).all());
-});
+app.get("/api/expenses", auth, owner, (req, res) => res.json(db.prepare("SELECT e.*, f.name funder_name FROM expenses e LEFT JOIN funders f ON f.id=e.funder_id ORDER BY e.id DESC LIMIT 100").all()));
 app.post("/api/expenses/:id/void", auth, owner, (req, res) => {
   const e = db.prepare("SELECT * FROM expenses WHERE id=?").get(req.params.id);
   if (!e) return res.status(404).json({ error: "Despesa não encontrada." });
@@ -1050,6 +1013,9 @@ app.post("/api/stock", auth, (req, res) => {
       const source = b.source === "funder" ? "funder" : "cash";
       const funder_id = source === "funder" && kind === "compra" ? Number(b.funder_id) || null : null;
       const interest_rate = source === "funder" && kind === "compra" ? Math.max(0, Number(b.interest_rate) || 0) : 0;
+      const due_date = source === "funder" && kind === "compra" ? (b.due_date || "").trim() : "";
+      if (source === "funder" && kind === "compra" && !funder_id) throw new Error("Selecione o financiador para compra fora do caixa.");
+
       const newAvg = kind === "compra" ? calcWeightedAvg(p.stock, p.avg_cost || p.cost || 0, qty, costTotal) : (p.avg_cost || 0);
 
       db.prepare("UPDATE products SET track=1, stock=stock+?, avg_cost=? WHERE id=?").run(delta, newAvg, p.id);
@@ -1058,7 +1024,7 @@ app.post("/api/stock", auth, (req, res) => {
 
       if (source === "funder" && kind === "compra" && costTotal > 0) {
         registerFundingDebt({
-          funder_id, amount: costTotal, rate_percent: interest_rate, ref_table: "moves", ref_id: mv.lastInsertRowid,
+          funder_id, amount: costTotal, rate_percent: interest_rate, due_date, ref_table: "moves", ref_id: mv.lastInsertRowid,
           note: `Compra bebida: ${p.name} (${qty}x)`, user_name: req.session.u.name
         });
       }
@@ -1071,23 +1037,7 @@ app.post("/api/stock", auth, (req, res) => {
   }
 });
 
-app.get("/api/supplies", auth, (req, res) => {
-  res.json(db.prepare("SELECT * FROM supplies WHERE active=1 ORDER BY name").all());
-});
-
-app.post("/api/supplies", auth, (req, res) => {
-  const name = (req.body.name || "").trim();
-  const unit = (req.body.unit || "un").trim();
-  const minstock = Number(req.body.minstock) || 0;
-  const shared_pool = req.body.shared_pool === 0 ? 0 : 1;
-  if (!name) return res.status(400).json({ error: "Indique o nome do insumo." });
-  try {
-    const r = db.prepare("INSERT INTO supplies(name,unit,stock,minstock,shared_pool) VALUES(?,?,0,?,?)").run(name, unit, minstock, shared_pool);
-    res.json({ ok: true, id: r.lastInsertRowid });
-  } catch (_) {
-    res.status(400).json({ error: "Este insumo já existe." });
-  }
-});
+app.get("/api/supplies", auth, (req, res) => res.json(db.prepare("SELECT * FROM supplies WHERE active=1 ORDER BY name").all()));
 
 app.post("/api/supplies/move", auth, (req, res) => {
   const b = req.body;
@@ -1120,6 +1070,9 @@ app.post("/api/supplies/move", auth, (req, res) => {
       const source = b.source === "funder" ? "funder" : "cash";
       const funder_id = source === "funder" && kind === "compra" ? Number(b.funder_id) || null : null;
       const interest_rate = source === "funder" && kind === "compra" ? Math.max(0, Number(b.interest_rate) || 0) : 0;
+      const due_date = source === "funder" && kind === "compra" ? (b.due_date || "").trim() : "";
+      if (source === "funder" && kind === "compra" && !funder_id) throw new Error("Selecione o financiador para compra fora do caixa.");
+
       const newAvg = kind === "compra" ? calcWeightedAvg(s.stock, s.avg_cost || 0, qty, costTotal) : (s.avg_cost || 0);
 
       db.prepare("UPDATE supplies SET stock=stock+?, avg_cost=? WHERE id=?").run(delta, newAvg, s.id);
@@ -1128,7 +1081,7 @@ app.post("/api/supplies/move", auth, (req, res) => {
 
       if (source === "funder" && kind === "compra" && costTotal > 0) {
         registerFundingDebt({
-          funder_id, amount: costTotal, rate_percent: interest_rate, ref_table: "moves", ref_id: mv.lastInsertRowid,
+          funder_id, amount: costTotal, rate_percent: interest_rate, due_date, ref_table: "moves", ref_id: mv.lastInsertRowid,
           note: `Compra insumo: ${s.name} (${qty} ${s.unit})`, user_name: req.session.u.name
         });
       }
@@ -1156,9 +1109,7 @@ app.patch("/api/moves/:id", auth, owner, (req, res) => {
   const m = db.prepare("SELECT * FROM moves WHERE id=?").get(req.params.id);
   if (!m) return res.status(404).json({ error: "Movimento não encontrado." });
   if (m.status === "voided") return res.status(400).json({ error: "Movimento já anulado." });
-  if (m.kind === "venda" || m.kind === "consumo_receita" || m.kind.startsWith("estorno_")) {
-    return res.status(400).json({ error: "Movimentos automáticos não podem ser editados aqui." });
-  }
+  if (m.kind === "venda" || m.kind === "consumo_receita" || m.kind.startsWith("estorno_")) return res.status(400).json({ error: "Movimentos automáticos não podem ser editados aqui." });
 
   const newAbsQty = Number(req.body.qty);
   if (!newAbsQty || newAbsQty <= 0) return res.status(400).json({ error: "Quantidade inválida." });
@@ -1191,9 +1142,7 @@ app.post("/api/moves/:id/void", auth, owner, (req, res) => {
   const m = db.prepare("SELECT * FROM moves WHERE id=?").get(req.params.id);
   if (!m) return res.status(404).json({ error: "Movimento não encontrado." });
   if (m.status === "voided") return res.status(400).json({ error: "Movimento já está anulado." });
-  if (m.kind === "venda" || m.kind === "consumo_receita" || m.kind.startsWith("estorno_")) {
-    return res.status(400).json({ error: "Use 'Estornar' no Histórico para vendas." });
-  }
+  if (m.kind === "venda" || m.kind === "consumo_receita" || m.kind.startsWith("estorno_")) return res.status(400).json({ error: "Use 'Estornar' no Histórico para vendas." });
   const reason = (req.body.reason || "Erro de lançamento").trim();
 
   try {
@@ -1208,9 +1157,7 @@ app.post("/api/moves/:id/void", auth, owner, (req, res) => {
         db.prepare("UPDATE supplies SET stock=stock-? WHERE id=?").run(m.qty, m.supply_id);
       }
       db.prepare("UPDATE moves SET status='voided', voided_at=CURRENT_TIMESTAMP, void_reason=? WHERE id=?").run(reason, m.id);
-      if (m.source === "funder") {
-        voidFundingDebt({ ref_table: "moves", ref_id: m.id, reason, user_name: req.session.u.name });
-      }
+      if (m.source === "funder") voidFundingDebt({ ref_table: "moves", ref_id: m.id, reason, user_name: req.session.u.name });
     })();
     res.json({ ok: true });
   } catch (e) {
