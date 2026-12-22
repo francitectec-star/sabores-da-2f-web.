@@ -8,11 +8,20 @@ const path = require("path");
 const fs = require("fs");
 
 const app = express();
-const db = new DB("sabores2f.sqlite");
-db.pragma("journal_mode=WAL");
 
-const BACKUP_DIR = path.join(__dirname, "backups");
+const DATA_DIR = process.env.DATA_DIR || __dirname;
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const DB_PATH = path.join(DATA_DIR, "sabores2f.sqlite");
+const db = new DB(DB_PATH);
+db.pragma("journal_mode=WAL");
+db.pragma("synchronous=FULL");
+db.pragma("busy_timeout=5000");
+
+const BACKUP_DIR = path.join(DATA_DIR, "backups");
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
+
+console.log("[DB] Caminho ativo:", DB_PATH);
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users(
@@ -426,7 +435,16 @@ app.get("/api/backup", auth, owner, (req, res) => {
 
 app.post("/api/restore", auth, owner, (req, res) => {
   const b = req.body;
-  if (!b || !Array.isArray(b.products) || !Array.isArray(b.sales)) return res.status(400).json({ error: "Ficheiro de backup inválido." });
+  if (!b || !Array.isArray(b.products) || !Array.isArray(b.sales)) {
+    return res.status(400).json({ error: "Ficheiro de backup inválido." });
+  }
+
+  const safetyFile = path.join(
+    BACKUP_DIR,
+    `pre-restore-${new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19)}.json`
+  );
+  fs.writeFileSync(safetyFile, JSON.stringify(buildBackupPayload(), null, 2));
+
   db.transaction(() => {
     db.exec("DELETE FROM items; DELETE FROM sales; DELETE FROM expenses; DELETE FROM moves; DELETE FROM product_recipes; DELETE FROM supplies; DELETE FROM products; DELETE FROM debt_entries; DELETE FROM funders; DELETE FROM obligations;");
     const insP = db.prepare("INSERT INTO products(id,name,category,packaging,price,cost,avg_cost,image,active,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
@@ -450,7 +468,9 @@ app.post("/api/restore", auth, owner, (req, res) => {
     const insMv = db.prepare("INSERT INTO moves(id,product_id,supply_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,voided_at,void_reason,user_name,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const m of b.moves || []) insMv.run(m.id, m.product_id, m.supply_id, m.kind, m.qty, m.unit_cost ?? 0, m.source || "cash", m.funder_id || null, m.interest_rate || 0, m.note || "", m.status || "active", m.voided_at || null, m.void_reason || null, m.user_name || "", m.created);
   })();
-  res.json({ ok: true });
+
+  db.pragma("wal_checkpoint(TRUNCATE)");
+  res.json({ ok: true, safety_backup: path.basename(safetyFile) });
 });
 
 app.get("/api/obligations", auth, owner, (req, res) => {
@@ -1272,4 +1292,19 @@ app.post("/api/users", auth, owner, (req, res) => {
 });
 
 const PORT = Number(process.env.PORT) || 3000;
-app.listen(PORT, () => console.log("Sabores da 2F a correr na porta " + PORT));
+const server = app.listen(PORT, () => console.log("Sabores da 2F a correr na porta " + PORT));
+
+function shutdown(signal) {
+  console.log(`[DB] A encerrar (${signal}) com checkpoint...`);
+  try {
+    writeDailyBackup();
+    db.pragma("wal_checkpoint(TRUNCATE)");
+    db.close();
+  } catch (e) {
+    console.error("[DB] Erro ao encerrar:", e.message);
+  }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 2000);
+}
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
