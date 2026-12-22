@@ -593,8 +593,8 @@ app.post("/api/obligations/:id/pay", auth, owner, (req, res) => {
           VALUES(?,'payment',?,?,'',?,'obligations',?,?,?)`)
           .run(f.id, -payPrincipal, -payInterest, method, o.id, `Pagamento: ${o.title}`, req.session.u.name);
       } else {
-        db.prepare("INSERT INTO expenses(description,amount,source,category,status,created) VALUES(?,?,'cash',?,'active',CURRENT_TIMESTAMP)")
-          .run(`${o.category}: ${o.title}${o.beneficiary ? " (" + o.beneficiary + ")" : ""}`, Math.round(amount), o.category);
+        db.prepare("INSERT INTO expenses(description,amount,source,category,status,created) VALUES(?,?,?,?, 'active',CURRENT_TIMESTAMP)")
+          .run(`${o.category}: ${o.title}${o.beneficiary ? " (" + o.beneficiary + ")" : ""}`, Math.round(amount), method === "cash" ? "cash" : "digital", o.category);
       }
       db.prepare("INSERT INTO obligation_payments(obligation_id,amount,payment_method,user_name) VALUES(?,?,?,?)")
         .run(o.id, amount, method, req.session.u.name);
