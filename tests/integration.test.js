@@ -134,6 +134,32 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     assert.equal(finalPay.data.fully_paid, true);
     assert.equal(db.prepare("SELECT SUM(amount) n FROM obligation_payments WHERE obligation_id=?").get(obligation.data.id).n, 1000);
 
+    const funder = await request("/api/funders", { method: "POST", body: { name: "Financiador teste integração", kind: "pessoa", phone: "", default_rate: 10 } });
+    assert.equal(funder.status, 200, JSON.stringify(funder.data));
+    const loan = await request("/api/funders/loan", { method: "POST", body: { funder_id: funder.data.id, amount: 1000, rate_percent: 10, date: "2026-12-22", due_date: "2027-01-22", note: "Empréstimo de teste" } });
+    assert.equal(loan.status, 200, JSON.stringify(loan.data));
+    let debt = await request("/api/funders");
+    let fundingEntry = debt.data.entries.find((e) => e.funder_id === funder.data.id && e.entry_type === "funding");
+    assert.ok(fundingEntry);
+    assert.equal(Number(debt.data.funders.find((f) => f.id === funder.data.id).principal_balance), 1000);
+    assert.equal(Number(debt.data.funders.find((f) => f.id === funder.data.id).interest_balance), 100);
+    const editLoan = await request("/api/funders/entries/" + fundingEntry.id, { method: "PATCH", body: { date: "2026-12-23", amount: 1500, rate_percent: 12, due_date: "2027-02-22", note: "Empréstimo corrigido" } });
+    assert.equal(editLoan.status, 200, JSON.stringify(editLoan.data));
+    debt = await request("/api/funders");
+    fundingEntry = debt.data.entries.find((e) => e.id === fundingEntry.id);
+    assert.equal(Number(fundingEntry.principal_delta), 1500);
+    assert.equal(Number(fundingEntry.interest_delta), 180);
+    assert.equal(fundingEntry.due_date, "2027-02-22");
+    assert.equal(fundingEntry.note, "Empréstimo corrigido");
+    assert.equal(Number(debt.data.funders.find((f) => f.id === funder.data.id).principal_balance), 1500);
+    assert.equal(Number(debt.data.funders.find((f) => f.id === funder.data.id).interest_balance), 180);
+    const deleteLoan = await request("/api/funders/entries/" + fundingEntry.id, { method: "DELETE" });
+    assert.equal(deleteLoan.status, 200, JSON.stringify(deleteLoan.data));
+    debt = await request("/api/funders");
+    assert.equal(debt.data.entries.some((e) => e.id === fundingEntry.id), false);
+    assert.equal(Number(debt.data.funders.find((f) => f.id === funder.data.id).principal_balance), 0);
+    assert.equal(Number(debt.data.funders.find((f) => f.id === funder.data.id).interest_balance), 0);
+
     const report = await request("/api/reports/cogs?days=30");
     assert.equal(report.status, 200, JSON.stringify(report.data));
     assert.equal(report.data.revenue, 280);
