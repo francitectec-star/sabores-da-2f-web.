@@ -979,7 +979,7 @@ app.post("/api/sales", auth, (req, res) => {
 
   let result;
   try {
-    const result = db.transaction(() => {
+    result = db.transaction(() => {
     const paidAt = status === "paid" ? createdAt : null;
     const z = db.prepare("INSERT INTO sales(total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(total, 0, pay, amount_paid, change_amount, status, customer_name || null, customer_phone || null, note || null, paidAt, req.session.u.id, createdAt);
