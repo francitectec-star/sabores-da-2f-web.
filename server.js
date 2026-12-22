@@ -846,7 +846,7 @@ app.patch("/api/funders/entries/:id", auth, owner, (req, res) => {
   if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(rate) || rate < 0) {
     return res.status(400).json({ error: "Indique um valor e uma taxa válidos." });
   }
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(due_date)) return res.status(400).json({ error: "Indique uma data de pagamento válida." });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due_date)) return res.status(400).json({ error: "Indique uma data de pagamento válida." });
   try {
     db.transaction(() => {
       const entry = db.prepare("SELECT * FROM debt_entries WHERE id=? AND entry_type='funding' AND ref_table='loan'").get(id);
