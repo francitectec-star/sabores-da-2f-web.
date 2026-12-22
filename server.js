@@ -17,6 +17,7 @@ const db = new DB(DB_PATH);
 db.pragma("journal_mode=WAL");
 db.pragma("synchronous=FULL");
 db.pragma("busy_timeout=5000");
+db.pragma("foreign_keys=ON");
 
 const BACKUP_DIR = path.join(DATA_DIR, "backups");
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -145,6 +146,8 @@ CREATE TABLE IF NOT EXISTS expenses(
 );
 CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT NOT NULL,expired INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_expired ON sessions(expired);
+CREATE TABLE IF NOT EXISTS sale_consumptions(id INTEGER PRIMARY KEY,sale_id INTEGER NOT NULL,item_id INTEGER NOT NULL,supply_id INTEGER NOT NULL,supply_name TEXT NOT NULL,qty REAL NOT NULL,unit_cost REAL NOT NULL DEFAULT 0,created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS obligation_payments(id INTEGER PRIMARY KEY,obligation_id INTEGER NOT NULL,amount REAL NOT NULL,payment_method TEXT NOT NULL,user_name TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS moves(
   id INTEGER PRIMARY KEY,
   product_id INTEGER,
@@ -186,6 +189,7 @@ safeAlter("ALTER TABLE sales ADD COLUMN note TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN paid_at TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN voided_at TEXT");
 safeAlter("ALTER TABLE sales ADD COLUMN void_reason TEXT");
+safeAlter("ALTER TABLE obligations ADD COLUMN paid_amount REAL NOT NULL DEFAULT 0");
 safeAlter("ALTER TABLE expenses ADD COLUMN funder_id INTEGER");
 safeAlter("ALTER TABLE expenses ADD COLUMN interest_rate REAL DEFAULT 0");
 safeAlter("ALTER TABLE expenses ADD COLUMN status TEXT DEFAULT 'active'");
@@ -915,21 +919,24 @@ app.post("/api/sales", auth, (req, res) => {
   if (!a.length) return res.status(400).json({ error: "Venda vazia" });
   if (mode === "credit" && !customer_name) return res.status(400).json({ error: "Indique o nome do cliente para pedidos em Fiado." });
 
-  const lines = [];
+  const grouped = new Map();
   for (const x of a) {
-    const p = db.prepare("SELECT * FROM products WHERE id=? AND active=1").get(x.id);
-    const qty = Number(x.qty);
-    if (!p || !Number.isInteger(qty) || qty < 1) return res.status(400).json({ error: "Produto ou quantidade inválida" });
-    if (p.track && p.stock < qty) return res.status(400).json({ error: "Stock insuficiente: " + p.name });
+    const id = Number(x.id), qty = Number(x.qty);
+    if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(qty) || qty < 1) return res.status(400).json({ error: "Produto ou quantidade inválida." });
+    grouped.set(id, (grouped.get(id) || 0) + qty);
+  }
+  const lines = [];
+  for (const [id, qty] of grouped) {
+    const p = db.prepare("SELECT * FROM products WHERE id=? AND active=1").get(id);
+    if (!p) return res.status(400).json({ error: "Produto inválido ou inactivo." });
     lines.push({ p, qty, total: p.price * qty });
   }
-
   const total = lines.reduce((v, x) => v + x.total, 0);
-  const amount_paid = status === "paid" && pay === "cash" ? Number(req.body.amount_paid) || total : total;
+  const tendered = req.body.amount_paid === undefined || req.body.amount_paid === "" ? total : Number(req.body.amount_paid);
+  if (status === "paid" && pay === "cash" && (!Number.isFinite(tendered) || tendered < total)) return res.status(400).json({ error: "Valor entregue inferior ao total." });
+  const amount_paid = status === "paid" && pay === "cash" ? tendered : total;
   const change_amount = status === "paid" && pay === "cash" ? Math.max(0, amount_paid - total) : 0;
-  if (status === "paid" && pay === "cash" && req.body.amount_paid && amount_paid < total) return res.status(400).json({ error: "Valor entregue menor que o total." });
-
-  const recipeStmt = db.prepare("SELECT r.supply_id, r.qty_per_unit, s.avg_cost FROM product_recipes r JOIN supplies s ON s.id=r.supply_id WHERE r.product_id=?");
+  const recipeStmt = db.prepare("SELECT r.supply_id,r.qty_per_unit,s.name supply_name,s.avg_cost FROM product_recipes r JOIN supplies s ON s.id=r.supply_id WHERE r.product_id=? AND r.optional=0");
 
   const result = db.transaction(() => {
     const paidAt = status === "paid" ? createdAt : null;
@@ -938,15 +945,21 @@ app.post("/api/sales", auth, (req, res) => {
     let cogsSum = 0;
     for (const x of lines) {
       db.prepare("INSERT INTO items(sale_id,product_id,name,qty,price,total) VALUES(?,?,?,?,?,?)").run(z.lastInsertRowid, x.p.id, x.p.name, x.qty, x.p.price, x.total);
-      if (x.p.track) {
-        cogsSum += x.qty * (x.p.avg_cost || x.p.cost || 0);
-        db.prepare("UPDATE products SET stock=stock-? WHERE id=?").run(x.qty, x.p.id);
-        db.prepare("INSERT INTO moves(product_id,kind,qty,note,status,user_name,created) VALUES(?,?,?,?,'active',?,?)").run(x.p.id, "venda", -x.qty, "Venda #" + z.lastInsertRowid, req.session.u.name, createdAt);
+      const product = db.prepare("SELECT * FROM products WHERE id=?").get(x.p.id);
+      if (product.track && product.stock < x.qty) throw new Error("Stock insuficiente: " + product.name);
+      if (product.track) {
+        cogsSum += x.qty * (product.avg_cost || product.cost || 0);
+        db.prepare("UPDATE products SET stock=stock-? WHERE id=?").run(x.qty, product.id);
+        db.prepare("INSERT INTO moves(product_id,kind,qty,note,status,user_name,created) VALUES(?,?,?,?,'active',?,?)").run(product.id, "venda", -x.qty, "Venda #" + z.lastInsertRowid, req.session.u.name, createdAt);
       }
+      const itemId = db.prepare("SELECT id FROM items WHERE sale_id=? AND product_id=?").get(z.lastInsertRowid, x.p.id).id;
       for (const r of recipeStmt.all(x.p.id)) {
         const used = r.qty_per_unit * x.qty;
+        const supply = db.prepare("SELECT stock FROM supplies WHERE id=?").get(r.supply_id);
+        if (!supply || supply.stock < used) throw new Error("Stock insuficiente do insumo: " + r.supply_name);
         cogsSum += used * (r.avg_cost || 0);
         db.prepare("UPDATE supplies SET stock=stock-? WHERE id=?").run(used, r.supply_id);
+        db.prepare("INSERT INTO sale_consumptions(sale_id,item_id,supply_id,supply_name,qty,unit_cost,created) VALUES(?,?,?,?,?,?,?)").run(z.lastInsertRowid,itemId,r.supply_id,r.supply_name,used,r.avg_cost||0,createdAt);
         db.prepare("INSERT INTO moves(supply_id,kind,qty,note,status,user_name,created) VALUES(?,?,?,?,'active',?,?)").run(r.supply_id, "consumo_receita", -used, "Venda #" + z.lastInsertRowid, req.session.u.name, createdAt);
       }
     }
@@ -987,8 +1000,6 @@ app.post("/api/sales/:id/void", auth, owner, (req, res) => {
   if (s.status === "voided") return res.status(400).json({ error: "Esta venda já foi anulada." });
   const reason = (req.body.reason || "Estorno contabilístico").trim();
   const items = db.prepare("SELECT * FROM items WHERE sale_id=?").all(s.id);
-  const recipeStmt = db.prepare("SELECT supply_id, qty_per_unit FROM product_recipes WHERE product_id=?");
-
   db.transaction(() => {
     for (const it of items) {
       const p = db.prepare("SELECT * FROM products WHERE id=?").get(it.product_id);
@@ -997,11 +1008,11 @@ app.post("/api/sales/:id/void", auth, owner, (req, res) => {
         db.prepare("INSERT INTO moves(product_id,kind,qty,note,status,user_name) VALUES(?,?,?,?,'active',?)")
           .run(p.id, "estorno_venda", it.qty, `Estorno Venda #${s.id} (${reason})`, req.session.u.name);
       }
-      for (const r of recipeStmt.all(it.product_id)) {
-        const back = r.qty_per_unit * it.qty;
-        db.prepare("UPDATE supplies SET stock=stock+? WHERE id=?").run(back, r.supply_id);
+      const consumed = db.prepare("SELECT * FROM sale_consumptions WHERE sale_id=? AND item_id=?").all(s.id,it.id);
+      for (const r of consumed) {
+        db.prepare("UPDATE supplies SET stock=stock+? WHERE id=?").run(r.qty,r.supply_id);
         db.prepare("INSERT INTO moves(supply_id,kind,qty,note,status,user_name) VALUES(?,?,?,?,'active',?)")
-          .run(r.supply_id, "estorno_receita", back, `Estorno Venda #${s.id} (${reason})`, req.session.u.name);
+          .run(r.supply_id,"estorno_receita",r.qty,`Estorno Venda #${s.id} (${reason})`,req.session.u.name);
       }
     }
     db.prepare("UPDATE sales SET status='voided', voided_at=CURRENT_TIMESTAMP, void_reason=? WHERE id=?").run(reason, s.id);
