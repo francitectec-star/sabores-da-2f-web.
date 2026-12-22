@@ -22,8 +22,9 @@ test("venda agrupa produtos repetidos e valida stock dentro da transacção", ()
 });
 
 test("pagamentos de obrigações são registados e limitados ao saldo", () => {
-  assert.match(server, /INSERT INTO obligation_payments/);
+  assert.match(server, /INSERT INTO obligation_payments\(obligation_id,due_date,amount,payment_method,user_name\)/);
   assert.match(server, /amount > outstanding \+ 0\.001/);
+  assert.match(server, /p\.due_date \|\| ""/);
   assert.match(server, /paid_amount=\?/);
   assert.match(html, /Falta:/);
 });
