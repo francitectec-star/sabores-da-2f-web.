@@ -61,6 +61,15 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     const product = await request("/api/products", { method: "POST", body: { name: "Produto teste integração", category: "Refresco", price: 50, stock: 5, track: true } });
     assert.equal(product.status, 200, JSON.stringify(product.data));
     const productId = product.data.id;
+    const costProduct = await request("/api/products", { method: "POST", body: { name: "Bebida custo médio integração", category: "Refresco", price: 50, stock: 0, track: true } });
+    assert.equal(costProduct.status, 200, JSON.stringify(costProduct.data));
+    const firstPurchase = await request("/api/stock", { method: "POST", body: { id: costProduct.data.id, kind: "compra", qty: 2, unit_cost: 100, source: "cash" } });
+    assert.equal(firstPurchase.status, 200, JSON.stringify(firstPurchase.data));
+    assert.equal(firstPurchase.data.avg_cost, 50);
+    const secondPurchase = await request("/api/stock", { method: "POST", body: { id: costProduct.data.id, kind: "compra", qty: 2, unit_cost: 40, source: "cash" } });
+    assert.equal(secondPurchase.status, 200, JSON.stringify(secondPurchase.data));
+    assert.equal(secondPurchase.data.avg_cost, 35);
+    assert.equal(db.prepare("SELECT SUM(unit_cost) n FROM moves WHERE product_id=? AND kind='compra'").get(costProduct.data.id).n, 140);
     const grouped = await request("/api/sales", { method: "POST", body: { items: [{ id: productId, qty: 1 }, { id: productId, qty: 2 }], payment: "cash" } });
     assert.equal(grouped.status, 200, JSON.stringify(grouped.data));
     assert.equal(grouped.data.total, 150);
@@ -117,6 +126,13 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     assert.equal(restoreLegacy.status, 200, JSON.stringify(restoreLegacy.data));
     assert.equal(db.prepare("SELECT name FROM products WHERE id=91001").get().name, "Produto backup antigo");
     assert.equal(db.prepare("SELECT COUNT(*) n FROM users WHERE username='admin'").get().n, 1);
+    const report = await request("/api/reports/cogs?days=30");
+    assert.equal(report.status, 200, JSON.stringify(report.data));
+    assert.equal(report.data.revenue, 280);
+    assert.equal(report.data.recipe_cogs, 20);
+    assert.equal(report.data.shared_purchases_total, 100);
+    assert.equal(report.data.expenses_total, 1000);
+    assert.equal(report.data.estimated_net_profit, -740);
     const me = await request("/api/me");
     assert.equal(me.status, 200, JSON.stringify(me.data));
   } finally {
