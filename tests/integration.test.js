@@ -92,6 +92,9 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     assert.equal((await request("/api/recipes", { method: "POST", body: { product_id: dishId, supply_id: supplyId, qty_per_unit: 5 } })).status, 200);
     assert.equal((await request("/api/sales/" + recipeSale.data.id + "/void", { method: "POST", body: { reason: "Teste de integração" } })).status, 200);
     assert.equal(db.prepare("SELECT stock FROM supplies WHERE id=?").get(supplyId).stock, 10);
+    const secondRecipeSale = await request("/api/sales", { method: "POST", body: { items: [{ id: dishId, qty: 1 }], payment: "cash" } });
+    assert.equal(secondRecipeSale.status, 200, JSON.stringify(secondRecipeSale.data));
+    assert.equal(secondRecipeSale.data.cogs_amount, 50);
 
     const scarce = await request("/api/products", { method: "POST", body: { name: "Stock concorrente integração", category: "Água", price: 30, stock: 1, track: true } });
     assert.equal(scarce.status, 200, JSON.stringify(scarce.data));
@@ -118,10 +121,10 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     const report = await request("/api/reports/cogs?days=30");
     assert.equal(report.status, 200, JSON.stringify(report.data));
     assert.equal(report.data.revenue, 280);
-    assert.equal(report.data.recipe_cogs, 20);
+    assert.equal(report.data.recipe_cogs, 50);
     assert.equal(report.data.shared_purchases_total, 100);
     assert.equal(report.data.expenses_total, 1000);
-    assert.equal(report.data.estimated_net_profit, -740);
+    assert.equal(report.data.estimated_net_profit, -770);
 
     const backup = await request("/api/backup");
     assert.equal(backup.status, 200);
