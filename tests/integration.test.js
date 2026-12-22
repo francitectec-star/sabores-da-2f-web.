@@ -115,6 +115,14 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     assert.equal(finalPay.data.fully_paid, true);
     assert.equal(db.prepare("SELECT SUM(amount) n FROM obligation_payments WHERE obligation_id=?").get(obligation.data.id).n, 1000);
 
+    const report = await request("/api/reports/cogs?days=30");
+    assert.equal(report.status, 200, JSON.stringify(report.data));
+    assert.equal(report.data.revenue, 280);
+    assert.equal(report.data.recipe_cogs, 20);
+    assert.equal(report.data.shared_purchases_total, 100);
+    assert.equal(report.data.expenses_total, 1000);
+    assert.equal(report.data.estimated_net_profit, -740);
+
     const backup = await request("/api/backup");
     assert.equal(backup.status, 200);
     assert.ok(Array.isArray(backup.data.sale_consumptions));
@@ -126,13 +134,6 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     assert.equal(restoreLegacy.status, 200, JSON.stringify(restoreLegacy.data));
     assert.equal(db.prepare("SELECT name FROM products WHERE id=91001").get().name, "Produto backup antigo");
     assert.equal(db.prepare("SELECT COUNT(*) n FROM users WHERE username='admin'").get().n, 1);
-    const report = await request("/api/reports/cogs?days=30");
-    assert.equal(report.status, 200, JSON.stringify(report.data));
-    assert.equal(report.data.revenue, 280);
-    assert.equal(report.data.recipe_cogs, 20);
-    assert.equal(report.data.shared_purchases_total, 100);
-    assert.equal(report.data.expenses_total, 1000);
-    assert.equal(report.data.estimated_net_profit, -740);
     const me = await request("/api/me");
     assert.equal(me.status, 200, JSON.stringify(me.data));
   } finally {
