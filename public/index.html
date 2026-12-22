@@ -48,6 +48,9 @@
     .muted{color:#6b7280;font-size:13px}
     .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
     .receipt{background:white;width:340px;max-width:100%;padding:18px;border-radius:10px;font-family:monospace;font-size:13px}
+    .dialog{background:white;width:430px;max-width:100%;padding:20px;border-radius:12px;border:1px solid #e5e7eb}
+    .dialog h3{margin:0 0 10px}
+    .dialogActions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
     .chartWrap{width:100%;overflow-x:auto}
     @media print{
       header,nav,.no-print{display:none!important}
@@ -156,7 +159,10 @@
               <label class="field">Telefone / WhatsApp<input id="cphone" placeholder="84/85/86/87..."></label>
               <label class="field">Observação<input id="cnote" placeholder="Ex: Paga na sexta-feira"></label>
             </div>
-            <button onclick="finish()" style="width:100%;margin-top:10px">Confirmar venda</button>
+            <div class="row" style="margin-top:10px">
+              <button onclick="finish()" style="flex:1">Confirmar venda</button>
+              <button type="button" class="gray" onclick="cancelSaleDraft()">Cancelar venda</button>
+            </div>
             <p id="sellmsg" class="muted"></p>
           </div>
         </div>
@@ -192,6 +198,7 @@
             <button type="button" class="gray hide" id="sNewFunderBtn" onclick="quickCreateFunder('sfunder')">+ Novo financiador</button>
             <label class="field">Observação<input id="sn"></label>
             <button onclick="moveStock()">Registar compra</button>
+            <button type="button" class="gray" onclick="clearDrinkForm()">Cancelar</button>
           </div>
           <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px dashed #d1d5db">
             <label class="field">Ou acrescentar / criar bebida na compra<input id="ndName" placeholder="Ex: Coca-Cola Zero"></label>
@@ -217,6 +224,7 @@
             <label class="field hide" id="supdueWrap">Data pagamento<input id="supdue" type="date"></label>
             <button type="button" class="gray hide" id="supNewFunderBtn" onclick="quickCreateFunder('supfunder')">+ Novo financiador</button>
             <button onclick="moveSupply()">Registar insumo</button>
+            <button type="button" class="gray" onclick="clearSupplyForm()">Cancelar</button>
           </div>
           <div id="supMsg" class="changeBox hide" style="margin-top:10px"></div>
         </div>
@@ -241,6 +249,7 @@
             <label class="field">Origem<select id="obSource" onchange="toggleObFunder()"><option value="cash">Caixa</option><option value="funder">Financiador</option></select></label>
             <label class="field hide" id="obFunderWrap">Financiador<select id="obFunder"></select></label>
             <button class="ok" onclick="createObligation()">Guardar obrigação</button>
+            <button type="button" class="gray" onclick="clearObligationForm()">Cancelar</button>
           </div>
         </div>
         <div class="box" style="overflow-x:auto">
@@ -260,6 +269,7 @@
               <label class="field">Telefone<input id="fnPhone"></label>
               <label class="field">Juro padrão (%)<input id="fnRate" type="number" step="0.5" min="0" value="0"></label>
               <button class="ok" onclick="createFunder()">Guardar</button>
+              <button type="button" class="gray" onclick="clearFunderForm()">Cancelar</button>
             </div>
           </div>
           <div class="box">
@@ -271,6 +281,7 @@
               <label class="field">Data de pagamento *<input id="loanDue" type="date"></label>
               <label class="field">Motivo<input id="loanNote"></label>
               <button class="warn" onclick="registerLoan()">Lançar dívida</button>
+              <button type="button" class="gray" onclick="clearLoanForm()">Cancelar</button>
             </div>
           </div>
         </div>
@@ -282,6 +293,7 @@
             <label class="field">Via<select id="payMethod"><option value="cash">Caixa</option><option value="mpesa">M-Pesa</option><option value="emola">e-Mola</option><option value="bank">Transferência</option></select></label>
             <label class="field">Observação<input id="payNote"></label>
             <button class="ok" onclick="payDebt()">Confirmar pagamento</button>
+            <button type="button" class="gray" onclick="clearPayDebtForm()">Cancelar</button>
           </div>
         </div>
         <div class="box" style="overflow-x:auto">
@@ -306,6 +318,7 @@
             <label class="field">Foto<input id="npFile" type="file" accept="image/*"></label>
             <label class="field">Ou link<input id="npImgUrl"></label>
             <button class="ok" onclick="createProduct()">Adicionar produto</button>
+            <button type="button" class="gray" onclick="clearProductForm()">Cancelar</button>
           </div>
           <p id="npMsg" class="muted"></p>
         </div>
@@ -394,6 +407,7 @@
           <label class="field hide" id="edueWrap">Data pagamento<input id="edue" type="date"></label>
           <button type="button" class="gray hide" id="eNewFunderBtn" onclick="quickCreateFunder('efunder')">+ Novo financiador</button>
           <button onclick="expense()">Guardar</button>
+          <button type="button" class="gray" onclick="clearExpenseForm()">Cancelar</button>
         </div>
         <p id="emsg" class="muted"></p>
         <div class="box" style="overflow-x:auto">
@@ -406,6 +420,7 @@
         <div class="box row">
           <label class="field">Nome<input id="un"></label><label class="field">Utilizador<input id="uu"></label><label class="field">Senha (mín. 8)<input id="up" type="password"></label>
           <button onclick="addUser()">Criar conta</button>
+          <button type="button" class="gray" onclick="clearUserForm()">Cancelar</button>
         </div>
         <p id="umsg" class="muted"></p>
         <div class="box" id="ulist" style="overflow-x:auto"></div>
@@ -417,6 +432,7 @@
           <button class="ok" onclick="downloadBackup()">Descarregar backup (.json)</button>
           <label class="field">Restaurar backup (.json)<input id="restoreFile" type="file" accept="application/json"></label>
           <button class="warn" onclick="restoreBackup()">Restaurar dados</button>
+          <button type="button" class="gray" onclick="$('restoreFile').value='';$('bkMsg').textContent='Restauro cancelado.'">Cancelar</button>
         </div>
         <p id="bkMsg" class="muted"></p>
       </section>
@@ -427,11 +443,45 @@
     <div class="receipt" id="receiptBox"></div>
   </div>
 
+  <div id="dialogModal" class="modal hide" onclick="if(event.target===this)closeDialog()">
+    <div class="dialog" onclick="event.stopPropagation()">
+      <h3 id="dialogTitle"></h3>
+      <div id="dialogBody"></div>
+      <div class="dialogActions">
+        <button type="button" class="gray" onclick="closeDialog()">Cancelar</button>
+        <button type="button" class="ok" id="dialogConfirmBtn">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
   <script>
-    let me, products = [], supplies = [], recipesCache = [], lastReport = null, cart = {}, cartTotal = 0;
+    let me, products = [], supplies = [], recipesCache = [], lastReport = null, cart = {}, cartTotal = 0, dialogSubmit = null;
     const $ = id => document.getElementById(id);
     const fmt = n => new Intl.NumberFormat('pt-MZ').format(Math.round(n || 0)) + ' MT';
     const isDrinkCat = c => ['Refresco', 'Água', 'Sumo', 'Bebidas'].includes(c);
+
+    function openDialog({ title, html, confirmText = 'Confirmar', confirmClass = 'ok', onConfirm }) {
+      $('dialogTitle').textContent = title;
+      $('dialogBody').innerHTML = html;
+      const btn = $('dialogConfirmBtn');
+      btn.textContent = confirmText;
+      btn.className = confirmClass;
+      dialogSubmit = onConfirm;
+      $('dialogModal').classList.remove('hide');
+      const firstInput = $('dialogBody').querySelector('input,select');
+      if (firstInput) setTimeout(() => firstInput.focus(), 20);
+    }
+    function closeDialog() { $('dialogModal').classList.add('hide'); dialogSubmit = null; }
+    $('dialogConfirmBtn').onclick = async () => {
+      if (!dialogSubmit) return closeDialog();
+      try { await dialogSubmit(); closeDialog(); } catch (e) { alert(e.message); }
+    };
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!$('dialogModal').classList.contains('hide')) closeDialog();
+        if (!$('modal').classList.contains('hide')) closeModal();
+      }
+    });
 
     async function api(url, opt = {}) {
       const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opt });
@@ -483,17 +533,40 @@
       if ($(prefix + 'NewFunderBtn')) $(prefix + 'NewFunderBtn').classList.toggle('hide', !show);
     }
     function toggleObFunder() { $('obFunderWrap').classList.toggle('hide', $('obSource').value !== 'funder'); }
+
+    function clearSaleDraft() { cart = {}; $('received').value = ''; $('cname').value = ''; $('cphone').value = ''; $('cnote').value = ''; renderCart(); }
+    function cancelSaleDraft() { clearSaleDraft(); $('sellmsg').textContent = 'Venda cancelada.'; }
+    function clearDrinkForm() { $('sq').value = ''; $('scost').value = ''; $('sn').value = ''; $('ndName').value = ''; $('ndPrice').value = ''; $('ssource').value = 'cash'; toggleFunder('s'); $('smsg').classList.add('hide'); }
+    function clearSupplyForm() { $('supQty').value = ''; $('supCost').value = ''; $('newSupInline').value = ''; $('supSource').value = 'cash'; toggleFunder('sup'); $('supMsg').classList.add('hide'); }
+    function clearObligationForm() { $('obTitle').value = ''; $('obAmount').value = ''; $('obBenef').value = ''; $('obSource').value = 'cash'; toggleObFunder(); }
+    function clearFunderForm() { $('fnName').value = ''; $('fnPhone').value = ''; $('fnRate').value = '0'; }
+    function clearLoanForm() { $('loanAmount').value = ''; $('loanRate').value = '0'; $('loanNote').value = ''; }
+    function clearPayDebtForm() { $('payAmount').value = ''; $('payNote').value = ''; }
+    function clearProductForm() { $('npName').value = ''; $('npPack').value = ''; $('npPrice').value = ''; $('npImgUrl').value = ''; $('npFile').value = ''; $('npMsg').textContent = 'Criação cancelada.'; }
+    function clearExpenseForm() { $('edesc').value = ''; $('eamount').value = ''; $('esource').value = 'cash'; toggleFunder('e'); $('emsg').textContent = 'Despesa cancelada.'; }
+    function clearUserForm() { $('un').value = ''; $('uu').value = ''; $('up').value = ''; $('umsg').textContent = 'Criação cancelada.'; }
+
     async function quickCreateFunder(targetSelectId) {
-      const name = (prompt('Nome do financiador (ex: Proprietário / Fornecedor / Banco):') || '').trim();
-      if (!name) return;
-      const kindInput = (prompt('Tipo (socio, pessoa, banco):', 'socio') || 'socio').trim().toLowerCase();
-      const kind = ['socio', 'pessoa', 'banco'].includes(kindInput) ? kindInput : 'socio';
-      const default_rate = Number(prompt('Juro padrão (%):', '0')) || 0;
-      try {
-        const res = await api('/api/funders', { method: 'POST', body: JSON.stringify({ name, kind, default_rate }) });
-        await loadDebts();
-        if ($(targetSelectId) && res.id) $(targetSelectId).value = String(res.id);
-      } catch (e) { alert(e.message); }
+      openDialog({
+        title: 'Novo financiador',
+        confirmText: 'Guardar e usar',
+        html: `
+          <label class="field">Nome *<input id="dlgFnName" placeholder="Ex: Proprietário / Fornecedor / Banco"></label>
+          <label class="field">Tipo<select id="dlgFnKind"><option value="socio">Sócio / Proprietário</option><option value="pessoa">Pessoa singular</option><option value="banco">Banco</option></select></label>
+          <label class="field">Telefone<input id="dlgFnPhone"></label>
+          <label class="field">Juro padrão (%)<input id="dlgFnRate" type="number" step="0.5" min="0" value="0"></label>
+        `,
+        onConfirm: async () => {
+          const name = $('dlgFnName').value.trim();
+          if (!name) throw Error('Indique o nome do financiador.');
+          const res = await api('/api/funders', {
+            method: 'POST',
+            body: JSON.stringify({ name, kind: $('dlgFnKind').value, phone: $('dlgFnPhone').value.trim(), default_rate: Number($('dlgFnRate').value) || 0 })
+          });
+          await loadDebts();
+          if ($(targetSelectId) && res.id) $(targetSelectId).value = String(res.id);
+        }
+      });
     }
     function calcChange() {
       const rec = Number($('received').value), box = $('changeOut');
@@ -557,25 +630,42 @@
         const d = await api('/api/sales', { method: 'POST', body: JSON.stringify(payload) });
         $('sellmsg').textContent = `Pedido #${d.id} registado (${fmt(d.total)})`;
         openReceipt({ ...payload, id: d.id, total: d.total, itemsDetailed: Object.entries(cart).map(([id, qty]) => { const p = products.find(x => x.id == id); return { name: p.name, qty, total: p.price * qty }; }) });
-        cart = {}; $('received').value = ''; $('cname').value = ''; $('cphone').value = ''; $('cnote').value = '';
-        renderCart(); await load();
+        clearSaleDraft(); await load();
       } catch (e) { $('sellmsg').textContent = e.message; }
     }
     async function settleSale(id) {
-      const payment = prompt('Forma de pagamento (cash, mpesa, emola, card, other):', 'cash');
-      if (!payment) return;
-      const amount_paid = payment === 'cash' ? (Number(prompt('Valor entregue (MT):', '')) || 0) : 0;
-      try { const res = await api('/api/sales/' + id + '/settle', { method: 'POST', body: JSON.stringify({ payment, amount_paid }) }); if (res.change_amount > 0) alert('Troco: ' + fmt(res.change_amount)); await load(); } catch (e) { alert(e.message); }
+      openDialog({
+        title: `Receber Fiado #${id}`,
+        confirmText: 'Confirmar recebimento',
+        html: `
+          <label class="field">Forma de pagamento<select id="dlgSettlePay"><option value="cash">Dinheiro</option><option value="mpesa">M-Pesa</option><option value="emola">e-Mola</option><option value="card">Cartão / POS</option><option value="other">Outro</option></select></label>
+          <label class="field">Valor entregue (MT, se dinheiro)<input id="dlgSettleAmt" type="number" min="0"></label>
+        `,
+        onConfirm: async () => {
+          const payment = $('dlgSettlePay').value;
+          const amount_paid = payment === 'cash' ? (Number($('dlgSettleAmt').value) || 0) : 0;
+          const res = await api('/api/sales/' + id + '/settle', { method: 'POST', body: JSON.stringify({ payment, amount_paid }) });
+          if (res.change_amount > 0) alert('Troco: ' + fmt(res.change_amount));
+          await load();
+        }
+      });
     }
     async function voidSale(id) {
-      const reason = prompt('Motivo do estorno da venda:', 'Erro de lançamento');
-      if (reason === null) return;
-      try { await api('/api/sales/' + id + '/void', { method: 'POST', body: JSON.stringify({ reason }) }); await load(); } catch (e) { alert(e.message); }
+      openDialog({
+        title: `Estornar Venda #${id}`,
+        confirmText: 'Confirmar estorno',
+        confirmClass: 'warn',
+        html: `<label class="field">Motivo do estorno<input id="dlgVoidReason" value="Erro de lançamento"></label>`,
+        onConfirm: async () => {
+          await api('/api/sales/' + id + '/void', { method: 'POST', body: JSON.stringify({ reason: $('dlgVoidReason').value }) });
+          await load();
+        }
+      });
     }
     function openReceipt(s) {
       $('receiptBox').innerHTML = `<div style="text-align:center"><b>SABORES DA 2F</b><br>Pedido #${s.id}</div><hr>` +
         (s.itemsDetailed || []).map(i => `<div style="display:flex;justify-content:space-between"><span>${i.qty}x ${i.name}</span><span>${fmt(i.total)}</span></div>`).join('') +
-        `<hr><div style="display:flex;justify-content:space-between"><b>TOTAL</b><b>${fmt(s.total)}</b></div><br><button onclick="window.print()" style="width:100%">Imprimir</button><button class="gray" onclick="closeModal()" style="width:100%;margin-top:6px">Fechar</button>`;
+        `<hr><div style="display:flex;justify-content:space-between"><b>TOTAL</b><b>${fmt(s.total)}</b></div><br><button onclick="window.print()" style="width:100%">Imprimir</button><button class="gray" onclick="closeModal()" style="width:100%;margin-top:6px">Cancelar / Fechar</button>`;
       $('modal').classList.remove('hide');
     }
     function closeModal() { $('modal').classList.add('hide'); }
@@ -628,14 +718,33 @@
       }).join('') || '<tr><td colspan="11" class="muted">Sem movimentos.</td></tr>';
     }
     async function editMove(id, qtyAtual, costAtual, noteAtual) {
-      const qty = Number(prompt('Nova quantidade:', qtyAtual)); if (!qty || qty <= 0) return;
-      const costInput = prompt('Novo valor da compra (MT):', costAtual); if (costInput === null) return;
-      const note = prompt('Observação:', noteAtual); if (note === null) return;
-      try { await api('/api/moves/' + id, { method: 'PATCH', body: JSON.stringify({ qty, unit_cost: Number(costInput) || 0, note }) }); await load(); } catch (e) { alert(e.message); }
+      openDialog({
+        title: `Editar Movimento #${id}`,
+        confirmText: 'Guardar alteração',
+        html: `
+          <label class="field">Quantidade<input id="dlgMvQty" type="number" step="0.5" min="0.5" value="${qtyAtual}"></label>
+          <label class="field">Valor da compra (MT)<input id="dlgMvCost" type="number" value="${costAtual}"></label>
+          <label class="field">Observação<input id="dlgMvNote" value="${String(noteAtual || '').replace(/"/g, '&quot;')}"></label>
+        `,
+        onConfirm: async () => {
+          const qty = Number($('dlgMvQty').value);
+          if (!qty || qty <= 0) throw Error('Quantidade inválida.');
+          await api('/api/moves/' + id, { method: 'PATCH', body: JSON.stringify({ qty, unit_cost: Number($('dlgMvCost').value) || 0, note: $('dlgMvNote').value }) });
+          await load();
+        }
+      });
     }
     async function voidMove(id) {
-      const reason = prompt('Motivo da anulação:', 'Erro de lançamento'); if (reason === null) return;
-      try { await api('/api/moves/' + id + '/void', { method: 'POST', body: JSON.stringify({ reason }) }); await load(); } catch (e) { alert(e.message); }
+      openDialog({
+        title: `Anular Movimento #${id}`,
+        confirmText: 'Confirmar anulação',
+        confirmClass: 'warn',
+        html: `<label class="field">Motivo da anulação<input id="dlgMvVoidReason" value="Erro de lançamento"></label>`,
+        onConfirm: async () => {
+          await api('/api/moves/' + id + '/void', { method: 'POST', body: JSON.stringify({ reason: $('dlgMvVoidReason').value }) });
+          await load();
+        }
+      });
     }
     async function loadObligations() {
       const rows = await api('/api/obligations');
@@ -647,15 +756,34 @@
       try {
         const src = $('obSource').value;
         await api('/api/obligations', { method: 'POST', body: JSON.stringify({ title: $('obTitle').value, category: $('obCat').value, amount: +$('obAmount').value, frequency: $('obFreq').value, due_date: $('obDue').value, beneficiary: $('obBenef').value, source: src, funder_id: src === 'funder' ? +$('obFunder').value : null }) });
-        $('obTitle').value = ''; $('obAmount').value = ''; $('obBenef').value = ''; await load();
+        clearObligationForm(); await load();
       } catch (e) { alert(e.message); }
     }
     async function payObligation(id, amount) {
-      const val = Number(prompt('Valor a pagar (MT):', amount)); if (!val || val <= 0) return;
-      const method = prompt('Via (cash, mpesa, emola, bank):', 'cash') || 'cash';
-      try { await api('/api/obligations/' + id + '/pay', { method: 'POST', body: JSON.stringify({ amount: val, payment_method: method }) }); await load(); } catch (e) { alert(e.message); }
+      openDialog({
+        title: 'Pagar Obrigação',
+        confirmText: 'Confirmar pagamento',
+        html: `
+          <label class="field">Valor a pagar (MT)<input id="dlgObAmt" type="number" min="1" value="${amount}"></label>
+          <label class="field">Via<select id="dlgObMethod"><option value="cash">Caixa</option><option value="mpesa">M-Pesa</option><option value="emola">e-Mola</option><option value="bank">Transferência</option></select></label>
+        `,
+        onConfirm: async () => {
+          const val = Number($('dlgObAmt').value);
+          if (!val || val <= 0) throw Error('Valor inválido.');
+          await api('/api/obligations/' + id + '/pay', { method: 'POST', body: JSON.stringify({ amount: val, payment_method: $('dlgObMethod').value }) });
+          await load();
+        }
+      });
     }
-    async function delObligation(id) { if (!confirm('Remover esta obrigação?')) return; await api('/api/obligations/' + id, { method: 'DELETE' }); await load(); }
+    async function delObligation(id) {
+      openDialog({
+        title: 'Remover obrigação',
+        confirmText: 'Remover',
+        confirmClass: 'warn',
+        html: '<p class="muted">Confirma a remoção desta obrigação agendada?</p>',
+        onConfirm: async () => { await api('/api/obligations/' + id, { method: 'DELETE' }); await load(); }
+      });
+    }
     async function loadDebts() {
       const d = await api('/api/funders');
       $('debtMetrics').innerHTML = `<div class="metric"><small>Dívida total</small><strong>${fmt(d.total_debt)}</strong></div><div class="metric"><small>Capital financiado</small><strong>${fmt(d.total_principal)}</strong></div><div class="metric"><small>Juros acumulados</small><strong>${fmt(d.total_interest)}</strong></div><div class="metric"><small>Credores ativos</small><strong>${d.funders.length}</strong></div><div class="metric"><small>Lançamentos</small><strong>${d.entries.length}</strong></div>`;
@@ -669,25 +797,36 @@
       }).join('') || '<tr><td colspan="11" class="muted">Sem operações de dívida.</td></tr>';
     }
     async function editFunderRate(id, currentRate) {
-      const val = prompt('Nova taxa padrão (%) do financiador:', currentRate);
-      if (val === null) return;
-      try { await api('/api/funders/' + id, { method: 'PATCH', body: JSON.stringify({ default_rate: Number(val) }) }); await loadDebts(); }
-      catch (e) { alert(e.message); }
+      openDialog({
+        title: 'Editar taxa padrão (%) do financiador',
+        confirmText: 'Guardar %',
+        html: `<label class="field">Nova taxa padrão (%)<input id="dlgFunderRate" type="number" step="0.5" min="0" value="${currentRate}"></label>`,
+        onConfirm: async () => {
+          await api('/api/funders/' + id, { method: 'PATCH', body: JSON.stringify({ default_rate: Number($('dlgFunderRate').value) }) });
+          await loadDebts();
+        }
+      });
     }
     async function editEntryRate(entryId, currentRate) {
-      const val = prompt('Corrigir percentagem (%) deste lançamento:', currentRate);
-      if (val === null) return;
-      try { await api('/api/funders/entries/' + entryId + '/rate', { method: 'POST', body: JSON.stringify({ rate_percent: Number(val) }) }); await loadDebts(); await dash(); }
-      catch (e) { alert(e.message); }
+      openDialog({
+        title: `Corrigir percentagem (%) do lançamento #${entryId}`,
+        confirmText: 'Recalcular conta',
+        confirmClass: 'warn',
+        html: `<label class="field">Nova percentagem (%)<input id="dlgEntryRate" type="number" step="0.5" min="0" value="${currentRate}"></label>`,
+        onConfirm: async () => {
+          await api('/api/funders/entries/' + entryId + '/rate', { method: 'POST', body: JSON.stringify({ rate_percent: Number($('dlgEntryRate').value) }) });
+          await loadDebts(); await dash();
+        }
+      });
     }
-    async function createFunder() { try { await api('/api/funders', { method: 'POST', body: JSON.stringify({ name: $('fnName').value, kind: $('fnKind').value, phone: $('fnPhone').value, default_rate: +$('fnRate').value || 0 }) }); $('fnName').value = ''; $('fnPhone').value = ''; await loadDebts(); } catch (e) { alert(e.message); } }
-    async function registerLoan() { try { await api('/api/funders/loan', { method: 'POST', body: JSON.stringify({ funder_id: +$('loanFunder').value, amount: +$('loanAmount').value, rate_percent: +$('loanRate').value || 0, due_date: $('loanDue').value, note: $('loanNote').value }) }); $('loanAmount').value = ''; $('loanNote').value = ''; await load(); } catch (e) { alert(e.message); } }
-    async function payDebt() { try { await api('/api/funders/pay', { method: 'POST', body: JSON.stringify({ funder_id: +$('payFunder').value, amount: +$('payAmount').value, payment_method: $('payMethod').value, note: $('payNote').value }) }); $('payAmount').value = ''; $('payNote').value = ''; await load(); } catch (e) { alert(e.message); } }
+    async function createFunder() { try { await api('/api/funders', { method: 'POST', body: JSON.stringify({ name: $('fnName').value, kind: $('fnKind').value, phone: $('fnPhone').value, default_rate: +$('fnRate').value || 0 }) }); clearFunderForm(); await loadDebts(); } catch (e) { alert(e.message); } }
+    async function registerLoan() { try { await api('/api/funders/loan', { method: 'POST', body: JSON.stringify({ funder_id: +$('loanFunder').value, amount: +$('loanAmount').value, rate_percent: +$('loanRate').value || 0, due_date: $('loanDue').value, note: $('loanNote').value }) }); clearLoanForm(); await load(); } catch (e) { alert(e.message); } }
+    async function payDebt() { try { await api('/api/funders/pay', { method: 'POST', body: JSON.stringify({ funder_id: +$('payFunder').value, amount: +$('payAmount').value, payment_method: $('payMethod').value, note: $('payNote').value }) }); clearPayDebtForm(); await load(); } catch (e) { alert(e.message); } }
     function renderProducts() {
       const isOwner = me.role === 'owner';
       $('prows').innerHTML = products.map(p => `<tr><td>${p.image ? `<img class="thumb" src="${p.image}" alt="">` : '<div class="thumb"></div>'}</td><td>${isOwner ? `<input id="nm${p.id}" value="${p.name}" style="min-width:150px">` : p.name}</td><td>${p.category}</td><td>${isOwner ? `<input id="pk${p.id}" value="${p.packaging || ''}" style="width:120px">` : (p.packaging || '-')}</td><td><input id="pr${p.id}" type="number" value="${p.price}" style="width:75px" ${isOwner ? '' : 'disabled'}></td><td>${fmt(p.avg_cost || p.cost || 0)}</td><td><input id="tr${p.id}" type="checkbox" ${p.track ? 'checked' : ''} ${isOwner ? '' : 'disabled'}></td><td>${p.track ? `<input id="st${p.id}" type="number" value="${p.stock}" style="width:65px" ${isOwner ? '' : 'disabled'}>` : '<span class="muted">N/A</span>'}</td><td>${p.track ? `<input id="ms${p.id}" type="number" value="${p.minstock}" style="width:65px" ${isOwner ? '' : 'disabled'}>` : '-'}</td><td>${isOwner ? `<input id="im${p.id}" type="file" accept="image/*" style="max-width:140px;font-size:11px"><button onclick="saveProduct(${p.id})" style="margin-top:4px">Guardar</button>` : '-'}</td></tr>`).join('');
     }
-    async function createProduct() { const image = (await readImageBase64($('npFile'))) || $('npImgUrl').value.trim(); await api('/api/products', { method: 'POST', body: JSON.stringify({ name: $('npName').value.trim(), category: $('npCat').value, packaging: $('npPack').value.trim(), price: +$('npPrice').value, image }) }); $('npMsg').textContent = 'Produto adicionado!'; $('npName').value = ''; $('npPack').value = ''; $('npPrice').value = ''; await load(); }
+    async function createProduct() { const image = (await readImageBase64($('npFile'))) || $('npImgUrl').value.trim(); await api('/api/products', { method: 'POST', body: JSON.stringify({ name: $('npName').value.trim(), category: $('npCat').value, packaging: $('npPack').value.trim(), price: +$('npPrice').value, image }) }); $('npName').value = ''; $('npPack').value = ''; $('npPrice').value = ''; $('npMsg').textContent = 'Produto adicionado!'; await load(); }
     async function saveProduct(id) { const imgBase64 = await readImageBase64($('im' + id)); const body = { name: $('nm' + id).value.trim(), packaging: $('pk' + id)?.value.trim(), price: +$('pr' + id).value, track: $('tr' + id).checked }; if ($('st' + id)) body.stock = +$('st' + id).value; if ($('ms' + id)) body.minstock = +$('ms' + id).value; if (imgBase64) body.image = imgBase64; await api('/api/products/' + id, { method: 'PATCH', body: JSON.stringify(body) }); await load(); alert('Produto actualizado'); }
     async function loadRecipes() {
       const nonDrinks = products.filter(p => !isDrinkCat(p.category));
@@ -737,15 +876,23 @@
       try {
         const src = $('esource').value;
         await api('/api/expenses', { method: 'POST', body: JSON.stringify({ description: $('edesc').value, amount: +$('eamount').value, source: src, funder_id: src === 'funder' ? +$('efunder').value : null, interest_rate: src === 'funder' ? +$('erate').value || 0 : 0, due_date: src === 'funder' ? $('edue').value : '' }) });
-        $('emsg').textContent = 'Despesa registada'; $('edesc').value = ''; $('eamount').value = ''; await load();
+        $('edesc').value = ''; $('eamount').value = ''; $('emsg').textContent = 'Despesa registada'; await load();
       } catch (e) { $('emsg').textContent = e.message; }
     }
     async function expenses() {
       const a = await api('/api/expenses');
       $('erows').innerHTML = a.map(x => `<tr class="${x.status === 'voided' ? 'voided' : ''}"><td>${x.created}</td><td>${x.description}</td><td>${x.source === 'funder' ? `Dívida (${x.funder_name || 'Financiador'})` : 'Caixa'}</td><td>${fmt(x.amount)}</td><td>${x.status === 'voided' ? 'Anulada' : 'Ativa'}</td><td>${x.status !== 'voided' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidExpense(${x.id})">Anular</button>` : '-'}</td></tr>`).join('');
     }
-    async function voidExpense(id) { if (!confirm('Anular esta despesa?')) return; await api('/api/expenses/' + id + '/void', { method: 'POST' }); await load(); }
-    async function addUser() { await api('/api/users', { method: 'POST', body: JSON.stringify({ name: $('un').value, username: $('uu').value, password: $('up').value }) }); $('umsg').textContent = 'Conta criada'; await users(); }
+    async function voidExpense(id) {
+      openDialog({
+        title: `Anular Despesa #${id}`,
+        confirmText: 'Confirmar anulação',
+        confirmClass: 'warn',
+        html: '<p class="muted">Confirma a anulação desta despesa e eventual estorno de dívida?</p>',
+        onConfirm: async () => { await api('/api/expenses/' + id + '/void', { method: 'POST' }); await load(); }
+      });
+    }
+    async function addUser() { await api('/api/users', { method: 'POST', body: JSON.stringify({ name: $('un').value, username: $('uu').value, password: $('up').value }) }); $('un').value = ''; $('uu').value = ''; $('up').value = ''; $('umsg').textContent = 'Conta criada'; await users(); }
     async function users() { const a = await api('/api/users'); $('ulist').innerHTML = '<table><tr><th>Nome</th><th>Utilizador</th><th>Perfil</th><th>Estado</th></tr>' + a.map(x => `<tr><td>${x.name}</td><td>${x.username}</td><td>${x.role}</td><td>${x.active ? 'Activo' : 'Inactivo'}</td></tr>`).join('') + '</table>'; }
     async function downloadBackup() { const r = await fetch('/api/backup'); const blob = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `sabores2f-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); $('bkMsg').textContent = 'Backup descarregado.'; }
     async function restoreBackup() { const f = $('restoreFile').files[0]; if (!f) return alert('Selecione um ficheiro .json'); await api('/api/restore', { method: 'POST', body: JSON.stringify(JSON.parse(await f.text())) }); $('bkMsg').textContent = 'Dados restaurados.'; await load(); }
