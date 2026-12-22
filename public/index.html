@@ -10,14 +10,14 @@
     header{background:#111827;color:white;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:10px}
     header b{font-size:19px}header em{color:#f5d51c;font-style:normal}
     .layout{display:flex;min-height:calc(100vh - 55px)}
-    nav{background:#1f2937;width:240px;padding:12px;flex-shrink:0}
+    nav{background:#1f2937;width:245px;padding:12px;flex-shrink:0}
     nav button{display:block;width:100%;text-align:left;background:none;color:#e5e7eb;margin:3px 0;font-weight:500}
     nav button.sel{background:#b5121b;color:white}
     button{border:0;border-radius:8px;padding:10px 13px;background:#b5121b;color:white;font-weight:650;cursor:pointer}
     button.gray{background:#e5e7eb;color:#111827}
     button.ok{background:#059669}
     button.warn{background:#d97706}
-    main{padding:22px;max-width:1440px;width:100%;margin:auto}
+    main{padding:22px;max-width:1460px;width:100%;margin:auto}
     .page{display:none}.page.on{display:block}
     .box,.metric{background:white;border:1px solid #e5e7eb;border-radius:12px;padding:15px;margin:10px 0}
     .metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
@@ -38,8 +38,8 @@
     .changeBox{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:10px;border-radius:8px;font-weight:700;display:flex;justify-content:space-between;margin-top:6px}
     .changeBox.bad{background:#fef2f2;border-color:#fecaca;color:#991b1b}
     .hide{display:none!important}
-    .badge{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700}
-    .b-paid{background:#dcfce7;color:#166534}.b-pend{background:#fef3c7;color:#92400e}.b-void{background:#fee2e2;color:#991b1b}
+    .badge{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;display:inline-block}
+    .b-paid,.b-ok{background:#dcfce7;color:#166534}.b-pend,.b-soon{background:#fef3c7;color:#92400e}.b-void,.b-overdue{background:#fee2e2;color:#991b1b}.b-today{background:#dbeafe;color:#1e40af}
     tr.voided{opacity:.55;text-decoration:line-through}
     table{width:100%;border-collapse:collapse;font-size:13px}
     td,th{padding:8px;border-bottom:1px solid #e5e7eb;text-align:left;vertical-align:middle}
@@ -48,7 +48,14 @@
     .muted{color:#6b7280;font-size:13px}
     .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
     .receipt{background:white;width:340px;max-width:100%;padding:18px;border-radius:10px;font-family:monospace;font-size:13px}
-    @media print{body *{visibility:hidden}.receipt,.receipt *{visibility:visible}.receipt{position:fixed;left:0;top:0;width:100%}}
+    .chartWrap{width:100%;overflow-x:auto}
+    @media print{
+      header,nav,.no-print{display:none!important}
+      .layout{display:block}
+      main{padding:0;max-width:100%}
+      .page:not(.on){display:none!important}
+      .box,.metric{box-shadow:none;break-inside:avoid}
+    }
     @media(max-width:1050px){.metrics{grid-template-columns:1fr 1fr 1fr}}
     @media(max-width:900px){.metrics{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}}
     @media(max-width:700px){.layout{display:block}nav{width:100%;display:flex;overflow:auto;gap:4px}nav button{white-space:nowrap;width:auto}.catalog{grid-template-columns:1fr 1fr}main{padding:12px}}
@@ -79,7 +86,8 @@
       <button data-p="history">Histórico</button>
       <button data-p="stock">Compras & Stock</button>
       <button data-p="catalog">Produtos e preços</button>
-      <button data-p="reports">Relatórios</button>
+      <button data-p="reports">Relatórios & PDF</button>
+      <button class="owner" data-p="obligations">Obrigações & Datas</button>
       <button class="owner" data-p="debts">Dívidas & Financiadores</button>
       <button class="owner" data-p="recipes">Receitas & Ficha</button>
       <button class="owner" data-p="expenses">Despesas</button>
@@ -97,20 +105,18 @@
           <div class="metric owner"><small>Dívida acumulada</small><strong id="debtHomeTotal">0 MT</strong></div>
           <div class="metric owner"><small>Saldo caixa do dia</small><strong id="cashBal">0 MT</strong></div>
         </div>
+        <div class="box owner" id="homeRemindersBox">
+          <h3 style="margin-top:0">Lembretes ativos (Vencimentos, Fiado e Stock)</h3>
+          <div id="homeRemindersList" class="muted">A carregar...</div>
+        </div>
         <div class="grid">
           <div class="box" style="overflow-x:auto">
             <h3 style="margin-top:0">Stock existente — Bebidas</h3>
-            <table>
-              <thead><tr><th>Bebida</th><th>Embalagem</th><th>Stock</th><th>CMP</th></tr></thead>
-              <tbody id="homeDrinkStock"></tbody>
-            </table>
+            <table><thead><tr><th>Bebida</th><th>Embalagem</th><th>Stock</th><th>CMP</th></tr></thead><tbody id="homeDrinkStock"></tbody></table>
           </div>
           <div class="box" style="overflow-x:auto">
             <h3 style="margin-top:0">Stock existente — Insumos (Ovos usados hoje: <span id="eggtotal">0</span>)</h3>
-            <table>
-              <thead><tr><th>Insumo</th><th>Stock</th><th>Un.</th><th>CMP</th></tr></thead>
-              <tbody id="homeSupplyStock"></tbody>
-            </table>
+            <table><thead><tr><th>Insumo</th><th>Stock</th><th>Un.</th><th>CMP</th></tr></thead><tbody id="homeSupplyStock"></tbody></table>
           </div>
         </div>
         <div class="box">
@@ -131,10 +137,7 @@
             <div id="cart"></div>
             <div class="total" id="total">0 MT</div>
             <label class="field">Tipo de pedido
-              <select id="mode" onchange="toggleCredit()">
-                <option value="paid">Pago na hora</option>
-                <option value="credit">Pagar depois (Fiado)</option>
-              </select>
+              <select id="mode" onchange="toggleCredit()"><option value="paid">Pago na hora</option><option value="credit">Pagar depois (Fiado)</option></select>
             </label>
             <div id="paidFields">
               <label class="field">Pagamento
@@ -162,20 +165,14 @@
       <section id="credit" class="page">
         <h1>Fiado / Pendentes</h1>
         <div class="box" style="overflow-x:auto">
-          <table>
-            <thead><tr><th>N.º</th><th>Data</th><th>Cliente</th><th>Contacto</th><th>Obs.</th><th>Valor</th><th>Ação</th></tr></thead>
-            <tbody id="pendingRows"></tbody>
-          </table>
+          <table><thead><tr><th>N.º</th><th>Data</th><th>Cliente</th><th>Contacto</th><th>Obs.</th><th>Valor</th><th>Ação</th></tr></thead><tbody id="pendingRows"></tbody></table>
         </div>
       </section>
 
       <section id="history" class="page">
         <h1>Histórico de vendas</h1>
         <div class="box" style="overflow-x:auto">
-          <table>
-            <thead><tr><th>N.º</th><th>Data</th><th>Operador</th><th>Estado</th><th>Pagamento</th><th>Cliente</th><th>Total</th><th>CMV</th><th>Ações</th></tr></thead>
-            <tbody id="sales"></tbody>
-          </table>
+          <table><thead><tr><th>N.º</th><th>Data</th><th>Operador</th><th>Estado</th><th>Pagamento</th><th>Cliente</th><th>Total</th><th>CMV</th><th>Ações</th></tr></thead><tbody id="sales"></tbody></table>
         </div>
       </section>
 
@@ -185,14 +182,10 @@
           <h3 style="margin-top:0">1. Registar Compra / Movimento de Bebidas</h3>
           <div class="row">
             <label class="field">Bebida existente<select id="sp"></select></label>
-            <label class="field">Tipo
-              <select id="sk"><option value="compra">Entrada / Compra</option><option value="perda">Perda / Quebra</option><option value="acerto">Acerto positivo</option></select>
-            </label>
+            <label class="field">Tipo<select id="sk"><option value="compra">Entrada / Compra</option><option value="perda">Perda / Quebra</option><option value="acerto">Acerto positivo</option></select></label>
             <label class="field">Quantidade *<input id="sq" type="number" min="1"></label>
             <label class="field">Valor da compra (MT)<input id="scost" type="number" placeholder="0"></label>
-            <label class="field">Origem do recurso
-              <select id="ssource" onchange="toggleFunder('s')"><option value="cash">Caixa</option><option value="funder">Financiador (Dívida)</option></select>
-            </label>
+            <label class="field">Origem<select id="ssource" onchange="toggleFunder('s')"><option value="cash">Caixa</option><option value="funder">Financiador (Dívida)</option></select></label>
             <label class="field hide" id="sfunderWrap">Financiador<select id="sfunder"></select></label>
             <label class="field hide" id="srateWrap">Juro (%)<input id="srate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
             <label class="field">Observação<input id="sn"></label>
@@ -201,12 +194,7 @@
           <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px dashed #d1d5db">
             <label class="field">Ou acrescentar / criar bebida na compra<input id="ndName" placeholder="Ex: Coca-Cola Zero"></label>
             <label class="field">Família<select id="ndCat"><option>Refresco</option><option>Água</option><option>Sumo</option></select></label>
-            <label class="field">Embalagem
-              <select id="ndPack">
-                <option>Garrafa de vidro</option><option>Garrafa plástica pequena</option><option>Lata</option>
-                <option>1,5 L</option><option>2 L</option><option>Pequena</option><option>Pequeno</option><option>Grande</option><option>1 L</option>
-              </select>
-            </label>
+            <label class="field">Embalagem<select id="ndPack"><option>Garrafa de vidro</option><option>Garrafa plástica pequena</option><option>Lata</option><option>1,5 L</option><option>2 L</option><option>Pequena</option><option>Pequeno</option><option>Grande</option><option>1 L</option></select></label>
             <label class="field">Preço venda (MT)<input id="ndPrice" type="number" min="1" placeholder="60"></label>
           </div>
           <div id="smsg" class="changeBox hide" style="margin-top:10px"></div>
@@ -218,14 +206,10 @@
             <label class="field">Insumo existente<select id="supSelect"></select></label>
             <label class="field">Ou novo insumo<input id="newSupInline" placeholder="Ex: Tomate"></label>
             <label class="field">Unidade<input id="newSupUnitInline" value="un" style="min-width:70px"></label>
-            <label class="field">Tipo
-              <select id="supKind"><option value="compra">Entrada / Compra</option><option value="uso">Saída (Uso cozinha)</option><option value="perda">Perda / Estrago</option></select>
-            </label>
+            <label class="field">Tipo<select id="supKind"><option value="compra">Entrada / Compra</option><option value="uso">Saída (Uso cozinha)</option><option value="perda">Perda / Estrago</option></select></label>
             <label class="field">Quantidade *<input id="supQty" type="number" step="0.5" min="0.5"></label>
             <label class="field">Valor da compra (MT)<input id="supCost" type="number" placeholder="0"></label>
-            <label class="field">Origem do recurso
-              <select id="supSource" onchange="toggleFunder('sup')"><option value="cash">Caixa</option><option value="funder">Financiador (Dívida)</option></select>
-            </label>
+            <label class="field">Origem<select id="supSource" onchange="toggleFunder('sup')"><option value="cash">Caixa</option><option value="funder">Financiador (Dívida)</option></select></label>
             <label class="field hide" id="supfunderWrap">Financiador<select id="supfunder"></select></label>
             <label class="field hide" id="suprateWrap">Juro (%)<input id="suprate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
             <button onclick="moveSupply()">Registar insumo</button>
@@ -235,11 +219,39 @@
 
         <div class="box" style="overflow-x:auto">
           <h3 style="margin-top:0">3. Diário de Movimentos & Estornos</h3>
+          <table><thead><tr><th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th><th>Valor</th><th>Origem</th><th>Estado</th><th>Responsável</th><th>Obs.</th><th>Ações</th></tr></thead><tbody id="moveRows"></tbody></table>
+        </div>
+      </section>
+
+      <section id="obligations" class="page owner">
+        <h1>Obrigações & Datas de Pagamento</h1>
+        <div class="box">
+          <h3 style="margin-top:0">Nova obrigação (Salários, Renda, Água, Energia, Financiamento)</h3>
+          <div class="row">
+            <label class="field">Descrição *<input id="obTitle" placeholder="Ex: Renda do espaço / Energia EDM"></label>
+            <label class="field">Categoria
+              <select id="obCat">
+                <option>Salários</option><option>Renda</option><option>Água</option>
+                <option>Energia</option><option>Financiamento</option><option>Outros</option>
+              </select>
+            </label>
+            <label class="field">Valor (MT) *<input id="obAmount" type="number" min="1"></label>
+            <label class="field">Periodicidade
+              <select id="obFreq"><option value="monthly">Mensal</option><option value="weekly">Semanal</option><option value="once">Pontual</option></select>
+            </label>
+            <label class="field">Vencimento *<input id="obDue" type="date"></label>
+            <label class="field">Beneficiário<input id="obBenef" placeholder="Ex: Funcionário / Senhorio"></label>
+            <label class="field">Origem
+              <select id="obSource" onchange="toggleObFunder()"><option value="cash">Caixa</option><option value="funder">Financiador</option></select>
+            </label>
+            <label class="field hide" id="obFunderWrap">Financiador<select id="obFunder"></select></label>
+            <button class="ok" onclick="createObligation()">Guardar obrigação</button>
+          </div>
+        </div>
+        <div class="box" style="overflow-x:auto">
           <table>
-            <thead>
-              <tr><th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th><th>Valor</th><th>Origem</th><th>Estado</th><th>Responsável</th><th>Obs.</th><th>Ações</th></tr>
-            </thead>
-            <tbody id="moveRows"></tbody>
+            <thead><tr><th>Vencimento</th><th>Estado</th><th>Categoria</th><th>Obrigação</th><th>Beneficiário</th><th>Frequência</th><th>Valor</th><th>Ações</th></tr></thead>
+            <tbody id="obRows"></tbody>
           </table>
         </div>
       </section>
@@ -247,60 +259,45 @@
       <section id="debts" class="page owner">
         <h1>Financiadores & Dívidas Acumuladas</h1>
         <div class="metrics" id="debtMetrics"></div>
-
         <div class="grid">
           <div class="box">
-            <h3 style="margin-top:0">1. Cadastrar financiador (Banco / Pessoa / Sócio)</h3>
+            <h3 style="margin-top:0">1. Cadastrar financiador</h3>
             <div class="row">
-              <label class="field">Nome *<input id="fnName" placeholder="Ex: BCI / João / Sócio A"></label>
-              <label class="field">Tipo
-                <select id="fnKind"><option value="banco">Banco</option><option value="pessoa">Pessoa singular</option><option value="socio">Sócio</option></select>
-              </label>
+              <label class="field">Nome *<input id="fnName"></label>
+              <label class="field">Tipo<select id="fnKind"><option value="banco">Banco</option><option value="pessoa">Pessoa singular</option><option value="socio">Sócio</option></select></label>
               <label class="field">Telefone<input id="fnPhone"></label>
               <label class="field">Juro padrão (%)<input id="fnRate" type="number" step="0.5" min="0" value="0"></label>
               <button class="ok" onclick="createFunder()">Guardar</button>
             </div>
           </div>
-
           <div class="box">
             <h3 style="margin-top:0">2. Registar empréstimo fora do caixa</h3>
             <div class="row">
               <label class="field">Financiador<select id="loanFunder"></select></label>
               <label class="field">Valor (MT)<input id="loanAmount" type="number" min="1"></label>
               <label class="field">Juro (%)<input id="loanRate" type="number" step="0.5" min="0" value="0"></label>
-              <label class="field">Motivo<input id="loanNote" placeholder="Ex: Reforço de capital"></label>
+              <label class="field">Motivo<input id="loanNote"></label>
               <button class="warn" onclick="registerLoan()">Lançar dívida</button>
             </div>
           </div>
         </div>
-
         <div class="box">
-          <h3 style="margin-top:0">3. Abater / pagar dívida (reduz total e saldo individual)</h3>
+          <h3 style="margin-top:0">3. Abater / pagar dívida</h3>
           <div class="row">
             <label class="field">Financiador<select id="payFunder"></select></label>
             <label class="field">Valor pago (MT)<input id="payAmount" type="number" min="1"></label>
-            <label class="field">Via
-              <select id="payMethod"><option value="cash">Caixa</option><option value="mpesa">M-Pesa</option><option value="emola">e-Mola</option><option value="bank">Transferência bancária</option></select>
-            </label>
-            <label class="field">Observação<input id="payNote" placeholder="Ex: Parcela 1/3"></label>
+            <label class="field">Via<select id="payMethod"><option value="cash">Caixa</option><option value="mpesa">M-Pesa</option><option value="emola">e-Mola</option><option value="bank">Transferência</option></select></label>
+            <label class="field">Observação<input id="payNote"></label>
             <button class="ok" onclick="payDebt()">Confirmar pagamento</button>
           </div>
         </div>
-
         <div class="box" style="overflow-x:auto">
           <h3 style="margin-top:0">Saldos individuais por financiador</h3>
-          <table>
-            <thead><tr><th>Financiador</th><th>Tipo</th><th>Capital</th><th>Juros</th><th>Dívida total</th><th>Taxa padrão</th></tr></thead>
-            <tbody id="funderRows"></tbody>
-          </table>
+          <table><thead><tr><th>Financiador</th><th>Tipo</th><th>Capital</th><th>Juros</th><th>Dívida total</th><th>Taxa padrão</th></tr></thead><tbody id="funderRows"></tbody></table>
         </div>
-
         <div class="box" style="overflow-x:auto">
           <h3 style="margin-top:0">Operações internas (rasto contabilístico)</h3>
-          <table>
-            <thead><tr><th>Data</th><th>Financiador</th><th>Operação</th><th>Δ Capital</th><th>Δ Juros</th><th>Juro %</th><th>Via</th><th>Obs.</th><th>Operador</th></tr></thead>
-            <tbody id="debtEntryRows"></tbody>
-          </table>
+          <table><thead><tr><th>Data</th><th>Financiador</th><th>Operação</th><th>Δ Capital</th><th>Δ Juros</th><th>Juro %</th><th>Via</th><th>Obs.</th><th>Operador</th></tr></thead><tbody id="debtEntryRows"></tbody></table>
         </div>
       </section>
 
@@ -310,14 +307,7 @@
           <h3 style="margin-top:0">+ Adicionar novo produto</h3>
           <div class="row">
             <label class="field">Nome / Marca *<input id="npName"></label>
-            <label class="field">Categoria
-              <select id="npCat">
-                <option>Refresco</option><option>Água</option><option>Sumo</option>
-                <option>Hambúrgueres</option><option>Tostas</option><option>Prego no Pão</option>
-                <option>Sandes</option><option>Batata Frita</option><option>Asinhas de Frango</option>
-                <option>Refeições</option><option>Sopas</option>
-              </select>
-            </label>
+            <label class="field">Categoria<select id="npCat"><option>Refresco</option><option>Água</option><option>Sumo</option><option>Hambúrgueres</option><option>Tostas</option><option>Prego no Pão</option><option>Sandes</option><option>Batata Frita</option><option>Asinhas de Frango</option><option>Refeições</option><option>Sopas</option></select></label>
             <label class="field">Embalagem<input id="npPack"></label>
             <label class="field">Preço (MT) *<input id="npPrice" type="number" min="1"></label>
             <label class="field">Foto<input id="npFile" type="file" accept="image/*"></label>
@@ -327,35 +317,52 @@
           <p id="npMsg" class="muted"></p>
         </div>
         <div class="box" style="overflow-x:auto">
-          <table>
-            <thead><tr><th>Foto</th><th>Produto</th><th>Categoria</th><th>Embalagem</th><th>Preço (MT)</th><th>CMP</th><th>Stock?</th><th>Stock</th><th>Mín.</th><th>Ação</th></tr></thead>
-            <tbody id="prows"></tbody>
-          </table>
+          <table><thead><tr><th>Foto</th><th>Produto</th><th>Categoria</th><th>Embalagem</th><th>Preço (MT)</th><th>CMP</th><th>Stock?</th><th>Stock</th><th>Mín.</th><th>Ação</th></tr></thead><tbody id="prows"></tbody></table>
         </div>
       </section>
 
       <section id="reports" class="page">
-        <h1>Relatórios Contabilísticos & Operacionais</h1>
-        <div class="row">
+        <h1>Relatórios, Estado Atual & PDF</h1>
+        <div class="row no-print">
           <label class="field">Período
-            <select id="repDays" onchange="loadReport()"><option value="1">Hoje</option><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select>
+            <select id="repDays" onchange="loadReport()"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select>
           </label>
-          <button class="gray" onclick="exportCsv()">Exportar resumo CSV</button>
+          <button class="ok" onclick="window.print()">Exportar / Imprimir PDF</button>
+          <button class="gray" onclick="exportCsv()">Exportar CSV</button>
         </div>
+
+        <div class="box" id="healthBox">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <h3 style="margin:0">Estado Atual do Negócio</h3>
+            <span id="healthBadge" class="badge b-ok">-</span>
+          </div>
+          <p id="healthReasons" class="muted" style="margin:8px 0 0"></p>
+          <div class="metrics" id="healthMetrics" style="margin-top:10px"></div>
+        </div>
+
         <div class="metrics" id="repMetrics"></div>
+
+        <div class="grid">
+          <div class="box">
+            <h3 style="margin-top:0">Gráfico de Crescimento: Receitas vs. Saídas</h3>
+            <div class="chartWrap" id="growthChart"></div>
+          </div>
+          <div class="box">
+            <h3 style="margin-top:0">Distribuição de Despesas por Categoria</h3>
+            <div class="chartWrap" id="expenseChart"></div>
+          </div>
+        </div>
+
         <div class="box" style="overflow-x:auto">
           <h3 style="margin-top:0">Rateio proporcional de consumíveis por categoria</h3>
-          <table>
-            <thead><tr><th>Categoria</th><th>Unidades</th><th>Receita</th><th>Peso</th><th>Rateio consumíveis</th><th>Margem estimada</th></tr></thead>
-            <tbody id="repCatRows"></tbody>
-          </table>
+          <table><thead><tr><th>Categoria</th><th>Unidades</th><th>Receita</th><th>Peso</th><th>Rateio consumíveis</th><th>Margem estimada</th></tr></thead><tbody id="repCatRows"></tbody></table>
         </div>
       </section>
 
       <section id="recipes" class="page owner">
         <h1>Ficha Técnica & O que Vem em Cada Produto</h1>
         <div class="box">
-          <h3 style="margin-top:0">1. Adicionar / atualizar ingrediente num produto</h3>
+          <h3 style="margin-top:0">1. Adicionar / atualizar ingrediente</h3>
           <div class="row">
             <label class="field">Produto<select id="recProd" onchange="renderRecipePreview()"></select></label>
             <label class="field">Insumo<select id="recSup"></select></label>
@@ -367,15 +374,9 @@
           <div id="recPreview" class="muted" style="margin-top:10px"></div>
         </div>
         <div class="box">
-          <h3 style="margin-top:0">2. Aplicar ingrediente a uma categoria inteira</h3>
+          <h3 style="margin-top:0">2. Aplicar a categoria inteira</h3>
           <div class="row">
-            <label class="field">Categoria
-              <select id="recCat">
-                <option>Hambúrgueres</option><option>Tostas</option><option>Sandes</option>
-                <option>Prego no Pão</option><option>Batata Frita</option><option>Asinhas de Frango</option>
-                <option>Refeições</option><option>Sopas</option>
-              </select>
-            </label>
+            <label class="field">Categoria<select id="recCat"><option>Hambúrgueres</option><option>Tostas</option><option>Sandes</option><option>Prego no Pão</option><option>Batata Frita</option><option>Asinhas de Frango</option><option>Refeições</option><option>Sopas</option></select></label>
             <label class="field">Insumo<select id="recBulkSup"></select></label>
             <label class="field">Qtd / un.<input id="recBulkQty" type="number" step="0.25" min="0.25" value="1"></label>
             <label class="field">Observação<input id="recBulkNote"></label>
@@ -384,11 +385,8 @@
           <p id="recBulkMsg" class="muted"></p>
         </div>
         <div class="box" style="overflow-x:auto">
-          <h3 style="margin-top:0">3. Composição completa por produto</h3>
-          <table>
-            <thead><tr><th>Produto</th><th>Categoria</th><th>O que vem</th><th>Custo ficha</th></tr></thead>
-            <tbody id="recipeRows"></tbody>
-          </table>
+          <h3 style="margin-top:0">3. Composição completa</h3>
+          <table><thead><tr><th>Produto</th><th>Categoria</th><th>O que vem</th><th>Custo ficha</th></tr></thead><tbody id="recipeRows"></tbody></table>
         </div>
       </section>
 
@@ -457,16 +455,15 @@
       });
     }
     async function login() {
-      try {
-        me = await api('/api/login', { method: 'POST', body: JSON.stringify({ username: $('uname').value, password: $('pass').value }) });
-        start();
-      } catch (e) { $('err').textContent = e.message; }
+      try { me = await api('/api/login', { method: 'POST', body: JSON.stringify({ username: $('uname').value, password: $('pass').value }) }); start(); }
+      catch (e) { $('err').textContent = e.message; }
     }
     async function out() { await api('/api/logout', { method: 'POST' }); location.reload(); }
     function start() {
       $('login').classList.add('hide'); $('app').classList.remove('hide');
       $('user').textContent = me.name + ' · ' + (me.role === 'owner' ? 'Proprietário' : 'Funcionário');
       document.querySelectorAll('.owner').forEach(x => x.classList.toggle('hide', me.role !== 'owner'));
+      if (!$('obDue').value) $('obDue').value = new Date().toISOString().slice(0, 10);
       load();
     }
     document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -477,6 +474,7 @@
       if (b.dataset.p === 'reports') loadReport();
       if (b.dataset.p === 'recipes' && me.role === 'owner') loadRecipes();
       if (b.dataset.p === 'debts' && me.role === 'owner') loadDebts();
+      if (b.dataset.p === 'obligations' && me.role === 'owner') loadObligations();
     });
     function toggleCredit() { const c = $('mode').value === 'credit'; $('paidFields').classList.toggle('hide', c); $('creditFields').classList.toggle('hide', !c); }
     function toggleCash() { $('cashBox').classList.toggle('hide', $('pay').value !== 'cash'); calcChange(); }
@@ -486,6 +484,7 @@
       $(prefix + 'funderWrap').classList.toggle('hide', !show);
       $(prefix + 'rateWrap').classList.toggle('hide', !show);
     }
+    function toggleObFunder() { $('obFunderWrap').classList.toggle('hide', $('obSource').value !== 'funder'); }
     function calcChange() {
       const rec = Number($('received').value), box = $('changeOut');
       if (!rec || cartTotal <= 0) return box.classList.add('hide');
@@ -502,8 +501,15 @@
       const drinks = products.filter(p => isDrinkCat(p.category) || p.track);
       $('sp').innerHTML = drinks.map(p => `<option value="${p.id}">${p.name} (Stock: ${p.stock})</option>`).join('');
       $('supSelect').innerHTML = supplies.map(s => `<option value="${s.id}">${s.name} (${s.stock} ${s.unit})</option>`).join('');
-      await dash(); await history(); await loadMoves();
-      if (me.role === 'owner') { await expenses(); await users(); await loadRecipes(); await loadDebts(); }
+      await dash(); await history(); await loadMoves(); await loadReminders();
+      if (me.role === 'owner') { await expenses(); await users(); await loadRecipes(); await loadDebts(); await loadObligations(); }
+    }
+    async function loadReminders() {
+      const r = await api('/api/reminders');
+      const labels = { overdue: '<span class="badge b-overdue">Atrasado/Zero</span>', today: '<span class="badge b-today">Hoje</span>', soon: '<span class="badge b-soon">Próximo</span>' };
+      $('homeRemindersList').innerHTML = r.items.length
+        ? r.items.map(i => `<div style="padding:5px 0;border-bottom:1px solid #f3f4f6">${labels[i.level] || ''} <b>${i.title}</b> · ${i.date} · ${i.detail}</div>`).join('')
+        : 'Sem lembretes pendentes nos próximos 7 dias.';
     }
     function renderHomeStock() {
       const drinks = products.filter(p => isDrinkCat(p.category) || p.track);
@@ -540,8 +546,7 @@
         };
         const d = await api('/api/sales', { method: 'POST', body: JSON.stringify(payload) });
         $('sellmsg').textContent = `Pedido #${d.id} registado (${fmt(d.total)})`;
-        openReceipt({ ...payload, id: d.id, total: d.total, amount_paid: d.amount_paid, change_amount: d.change_amount, status: mode === 'credit' ? 'pending' : 'paid',
-          itemsDetailed: Object.entries(cart).map(([id, qty]) => { const p = products.find(x => x.id == id); return { name: p.name, qty, total: p.price * qty }; }) });
+        openReceipt({ ...payload, id: d.id, total: d.total, itemsDetailed: Object.entries(cart).map(([id, qty]) => { const p = products.find(x => x.id == id); return { name: p.name, qty, total: p.price * qty }; }) });
         cart = {}; $('received').value = ''; $('cname').value = ''; $('cphone').value = ''; $('cnote').value = '';
         renderCart(); await load();
       } catch (e) { $('sellmsg').textContent = e.message; }
@@ -570,10 +575,7 @@
       $('buyTotal').textContent = fmt(d.purchases_total);
       $('stockDrinksTotal').textContent = d.stock_drinks_total;
       $('eggtotal').textContent = d.eggs_used_today || 0;
-      if (me.role === 'owner') {
-        $('debtHomeTotal').textContent = fmt(d.total_debt);
-        $('cashBal').textContent = fmt(d.cash_balance_day);
-      }
+      if (me.role === 'owner') { $('debtHomeTotal').textContent = fmt(d.total_debt); $('cashBal').textContent = fmt(d.cash_balance_day); }
       $('alerts').innerHTML = (d.low || []).map(x => `${x.name}: ${x.stock}${x.unit ? ' ' + x.unit : ''} (mín. ${x.minstock})`).join('<br>') || 'Sem alertas de stock.';
     }
     async function history() {
@@ -592,35 +594,19 @@
     async function moveStock() {
       try {
         const src = $('ssource').value;
-        const body = {
-          id: $('ndName').value.trim() ? '__new__' : +$('sp').value,
-          kind: $('sk').value, qty: +$('sq').value, unit_cost: +$('scost').value || 0,
-          source: src, funder_id: src === 'funder' ? +$('sfunder').value : null,
-          interest_rate: src === 'funder' ? +$('srate').value || 0 : 0, note: $('sn').value,
-          new_name: $('ndName').value.trim(), new_category: $('ndCat').value,
-          new_packaging: $('ndPack').value, new_price: +$('ndPrice').value || 0
-        };
+        const body = { id: $('ndName').value.trim() ? '__new__' : +$('sp').value, kind: $('sk').value, qty: +$('sq').value, unit_cost: +$('scost').value || 0, source: src, funder_id: src === 'funder' ? +$('sfunder').value : null, interest_rate: src === 'funder' ? +$('srate').value || 0 : 0, note: $('sn').value, new_name: $('ndName').value.trim(), new_category: $('ndCat').value, new_packaging: $('ndPack').value, new_price: +$('ndPrice').value || 0 };
         const r = await api('/api/stock', { method: 'POST', body: JSON.stringify(body) });
-        $('smsg').classList.remove('hide');
-        $('smsg').innerHTML = `<span>Compra/saída: <b>${r.name}</b></span><span>Valor: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
+        $('smsg').classList.remove('hide'); $('smsg').innerHTML = `<span>Compra/saída: <b>${r.name}</b></span><span>Valor: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
         $('sq').value = ''; $('scost').value = ''; $('sn').value = ''; $('ndName').value = ''; $('ndPrice').value = '';
         await load();
       } catch (e) { $('smsg').classList.remove('hide'); $('smsg').textContent = e.message; }
     }
     async function moveSupply() {
       try {
-        const src = $('supSource').value;
-        const newName = $('newSupInline').value.trim();
-        const body = {
-          id: newName ? '__new__' : +$('supSelect').value,
-          new_name: newName, new_unit: $('newSupUnitInline').value.trim() || 'un',
-          kind: $('supKind').value, qty: +$('supQty').value, unit_cost: +$('supCost').value || 0,
-          source: src, funder_id: src === 'funder' ? +$('supfunder').value : null,
-          interest_rate: src === 'funder' ? +$('suprate').value || 0 : 0
-        };
+        const src = $('supSource').value, newName = $('newSupInline').value.trim();
+        const body = { id: newName ? '__new__' : +$('supSelect').value, new_name: newName, new_unit: $('newSupUnitInline').value.trim() || 'un', kind: $('supKind').value, qty: +$('supQty').value, unit_cost: +$('supCost').value || 0, source: src, funder_id: src === 'funder' ? +$('supfunder').value : null, interest_rate: src === 'funder' ? +$('suprate').value || 0 : 0 };
         const r = await api('/api/supplies/move', { method: 'POST', body: JSON.stringify(body) });
-        $('supMsg').classList.remove('hide');
-        $('supMsg').innerHTML = `<span>Insumo: <b>${r.name}</b></span><span>Valor: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
+        $('supMsg').classList.remove('hide'); $('supMsg').innerHTML = `<span>Insumo: <b>${r.name}</b></span><span>Valor: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
         $('supQty').value = ''; $('supCost').value = ''; $('newSupInline').value = '';
         await load();
       } catch (e) { $('supMsg').classList.remove('hide'); $('supMsg').textContent = e.message; }
@@ -632,102 +618,63 @@
         const isVoid = m.status === 'voided';
         const canEdit = isOwner && !isVoid && !['venda', 'consumo_receita'].includes(m.kind) && !m.kind.startsWith('estorno_');
         const origin = m.source === 'funder' ? `Dívida (${m.funder_name || 'Financiador'})` : 'Caixa';
-        const actions = canEdit
-          ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMove(${m.id},${Math.abs(m.qty)},${m.unit_cost || 0},${JSON.stringify(m.note || '')})">Editar</button>
-             <button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>`
-          : '-';
-        return `<tr class="${isVoid ? 'voided' : ''}">
-          <td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.packaging || '-'}</td><td>${m.kind}</td>
-          <td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${origin}</td>
-          <td>${isVoid ? '<span class="badge b-void">Anulado</span>' : '<span class="badge b-paid">Ativo</span>'}</td>
-          <td>${m.user_name || '-'}</td><td>${m.note || '-'}</td><td>${actions}</td>
-        </tr>`;
+        const actions = canEdit ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMove(${m.id},${Math.abs(m.qty)},${m.unit_cost || 0},${JSON.stringify(m.note || '')})">Editar</button> <button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>` : '-';
+        return `<tr class="${isVoid ? 'voided' : ''}"><td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.packaging || '-'}</td><td>${m.kind}</td><td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${origin}</td><td>${isVoid ? '<span class="badge b-void">Anulado</span>' : '<span class="badge b-paid">Ativo</span>'}</td><td>${m.user_name || '-'}</td><td>${m.note || '-'}</td><td>${actions}</td></tr>`;
       }).join('') || '<tr><td colspan="11" class="muted">Sem movimentos.</td></tr>';
     }
     async function editMove(id, qtyAtual, costAtual, noteAtual) {
-      const qty = Number(prompt('Nova quantidade:', qtyAtual));
-      if (!qty || qty <= 0) return;
-      const costInput = prompt('Novo valor da compra (MT):', costAtual);
-      if (costInput === null) return;
-      const note = prompt('Observação:', noteAtual);
-      if (note === null) return;
+      const qty = Number(prompt('Nova quantidade:', qtyAtual)); if (!qty || qty <= 0) return;
+      const costInput = prompt('Novo valor da compra (MT):', costAtual); if (costInput === null) return;
+      const note = prompt('Observação:', noteAtual); if (note === null) return;
       try { await api('/api/moves/' + id, { method: 'PATCH', body: JSON.stringify({ qty, unit_cost: Number(costInput) || 0, note }) }); await load(); } catch (e) { alert(e.message); }
     }
     async function voidMove(id) {
-      const reason = prompt('Motivo da anulação:', 'Erro de lançamento');
-      if (reason === null) return;
+      const reason = prompt('Motivo da anulação:', 'Erro de lançamento'); if (reason === null) return;
       try { await api('/api/moves/' + id + '/void', { method: 'POST', body: JSON.stringify({ reason }) }); await load(); } catch (e) { alert(e.message); }
     }
+    async function loadObligations() {
+      const rows = await api('/api/obligations');
+      const freqLabel = { monthly: 'Mensal', weekly: 'Semanal', once: 'Pontual' };
+      const urgBadge = { overdue: '<span class="badge b-overdue">Atrasado</span>', today: '<span class="badge b-today">Vence hoje</span>', soon: '<span class="badge b-soon">Próximo</span>', ok: '<span class="badge b-ok">Agendado</span>' };
+      $('obRows').innerHTML = rows.map(o => `<tr>
+        <td><b>${o.due_date || '-'}</b></td>
+        <td>${o.status === 'paid' ? '<span class="badge b-paid">Pago</span>' : (urgBadge[o.urgency] || '')}</td>
+        <td>${o.category}</td><td><b>${o.title}</b></td><td>${o.beneficiary || '-'}</td>
+        <td>${freqLabel[o.frequency] || o.frequency}</td><td>${fmt(o.amount)}</td>
+        <td>${o.status !== 'paid' ? `<button class="ok" style="padding:4px 8px;font-size:12px" onclick="payObligation(${o.id},${o.amount})">Pagar</button>` : ''} <button class="gray" style="padding:4px 8px;font-size:12px" onclick="delObligation(${o.id})">×</button></td>
+      </tr>`).join('') || '<tr><td colspan="8" class="muted">Sem obrigações cadastradas.</td></tr>';
+    }
+    async function createObligation() {
+      try {
+        const src = $('obSource').value;
+        await api('/api/obligations', { method: 'POST', body: JSON.stringify({ title: $('obTitle').value, category: $('obCat').value, amount: +$('obAmount').value, frequency: $('obFreq').value, due_date: $('obDue').value, beneficiary: $('obBenef').value, source: src, funder_id: src === 'funder' ? +$('obFunder').value : null }) });
+        $('obTitle').value = ''; $('obAmount').value = ''; $('obBenef').value = ''; await load();
+      } catch (e) { alert(e.message); }
+    }
+    async function payObligation(id, amount) {
+      const val = Number(prompt('Valor a pagar (MT):', amount)); if (!val || val <= 0) return;
+      const method = prompt('Via (cash, mpesa, emola, bank):', 'cash') || 'cash';
+      try { await api('/api/obligations/' + id + '/pay', { method: 'POST', body: JSON.stringify({ amount: val, payment_method: method }) }); await load(); } catch (e) { alert(e.message); }
+    }
+    async function delObligation(id) { if (!confirm('Remover esta obrigação?')) return; await api('/api/obligations/' + id, { method: 'DELETE' }); await load(); }
     async function loadDebts() {
       const d = await api('/api/funders');
-      $('debtMetrics').innerHTML = `
-        <div class="metric"><small>Dívida total</small><strong>${fmt(d.total_debt)}</strong></div>
-        <div class="metric"><small>Capital financiado</small><strong>${fmt(d.total_principal)}</strong></div>
-        <div class="metric"><small>Juros acumulados</small><strong>${fmt(d.total_interest)}</strong></div>
-        <div class="metric"><small>Credores ativos</small><strong>${d.funders.length}</strong></div>
-        <div class="metric"><small>Lançamentos</small><strong>${d.entries.length}</strong></div>
-      `;
+      $('debtMetrics').innerHTML = `<div class="metric"><small>Dívida total</small><strong>${fmt(d.total_debt)}</strong></div><div class="metric"><small>Capital financiado</small><strong>${fmt(d.total_principal)}</strong></div><div class="metric"><small>Juros acumulados</small><strong>${fmt(d.total_interest)}</strong></div><div class="metric"><small>Credores ativos</small><strong>${d.funders.length}</strong></div><div class="metric"><small>Lançamentos</small><strong>${d.entries.length}</strong></div>`;
       const opts = d.funders.map(f => `<option value="${f.id}">${f.name} (${f.kind}) — Deve ${fmt((f.principal_balance || 0) + (f.interest_balance || 0))}</option>`).join('');
-      for (const id of ['loanFunder', 'payFunder', 'sfunder', 'supfunder', 'efunder']) {
-        if ($(id)) $(id).innerHTML = opts;
-      }
-      $('funderRows').innerHTML = d.funders.map(f => {
-        const total = (f.principal_balance || 0) + (f.interest_balance || 0);
-        return `<tr><td><b>${f.name}</b></td><td>${f.kind}</td><td>${fmt(f.principal_balance)}</td><td>${fmt(f.interest_balance)}</td><td><b>${fmt(total)}</b></td><td>${f.default_rate || 0}%</td></tr>`;
-      }).join('') || '<tr><td colspan="6" class="muted">Sem financiadores cadastrados.</td></tr>';
+      for (const id of ['loanFunder', 'payFunder', 'sfunder', 'supfunder', 'efunder', 'obFunder']) { if ($(id)) $(id).innerHTML = opts; }
+      $('funderRows').innerHTML = d.funders.map(f => `<tr><td><b>${f.name}</b></td><td>${f.kind}</td><td>${fmt(f.principal_balance)}</td><td>${fmt(f.interest_balance)}</td><td><b>${fmt((f.principal_balance || 0) + (f.interest_balance || 0))}</b></td><td>${f.default_rate || 0}%</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sem financiadores cadastrados.</td></tr>';
       const labels = { funding: 'Compra/Empréstimo', interest: 'Juro aplicado', payment: 'Pagamento/Abate', void: 'Estorno' };
-      $('debtEntryRows').innerHTML = d.entries.map(e => `<tr>
-        <td>${e.created}</td><td>${e.funder_name}</td><td>${labels[e.entry_type] || e.entry_type}</td>
-        <td>${fmt(e.principal_delta)}</td><td>${fmt(e.interest_delta)}</td><td>${e.rate_percent ? e.rate_percent + '%' : '-'}</td>
-        <td>${e.payment_method || '-'}</td><td>${e.note || '-'}</td><td>${e.user_name || '-'}</td>
-      </tr>`).join('') || '<tr><td colspan="9" class="muted">Sem operações de dívida.</td></tr>';
+      $('debtEntryRows').innerHTML = d.entries.map(e => `<tr><td>${e.created}</td><td>${e.funder_name}</td><td>${labels[e.entry_type] || e.entry_type}</td><td>${fmt(e.principal_delta)}</td><td>${fmt(e.interest_delta)}</td><td>${e.rate_percent ? e.rate_percent + '%' : '-'}</td><td>${e.payment_method || '-'}</td><td>${e.note || '-'}</td><td>${e.user_name || '-'}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Sem operações de dívida.</td></tr>';
     }
-    async function createFunder() {
-      try {
-        await api('/api/funders', { method: 'POST', body: JSON.stringify({ name: $('fnName').value, kind: $('fnKind').value, phone: $('fnPhone').value, default_rate: +$('fnRate').value || 0 }) });
-        $('fnName').value = ''; $('fnPhone').value = ''; await loadDebts();
-      } catch (e) { alert(e.message); }
-    }
-    async function registerLoan() {
-      try {
-        await api('/api/funders/loan', { method: 'POST', body: JSON.stringify({ funder_id: +$('loanFunder').value, amount: +$('loanAmount').value, rate_percent: +$('loanRate').value || 0, note: $('loanNote').value }) });
-        $('loanAmount').value = ''; $('loanNote').value = ''; await load();
-      } catch (e) { alert(e.message); }
-    }
-    async function payDebt() {
-      try {
-        await api('/api/funders/pay', { method: 'POST', body: JSON.stringify({ funder_id: +$('payFunder').value, amount: +$('payAmount').value, payment_method: $('payMethod').value, note: $('payNote').value }) });
-        $('payAmount').value = ''; $('payNote').value = ''; await load();
-      } catch (e) { alert(e.message); }
-    }
+    async function createFunder() { try { await api('/api/funders', { method: 'POST', body: JSON.stringify({ name: $('fnName').value, kind: $('fnKind').value, phone: $('fnPhone').value, default_rate: +$('fnRate').value || 0 }) }); $('fnName').value = ''; $('fnPhone').value = ''; await loadDebts(); } catch (e) { alert(e.message); } }
+    async function registerLoan() { try { await api('/api/funders/loan', { method: 'POST', body: JSON.stringify({ funder_id: +$('loanFunder').value, amount: +$('loanAmount').value, rate_percent: +$('loanRate').value || 0, note: $('loanNote').value }) }); $('loanAmount').value = ''; $('loanNote').value = ''; await load(); } catch (e) { alert(e.message); } }
+    async function payDebt() { try { await api('/api/funders/pay', { method: 'POST', body: JSON.stringify({ funder_id: +$('payFunder').value, amount: +$('payAmount').value, payment_method: $('payMethod').value, note: $('payNote').value }) }); $('payAmount').value = ''; $('payNote').value = ''; await load(); } catch (e) { alert(e.message); } }
     function renderProducts() {
       const isOwner = me.role === 'owner';
-      $('prows').innerHTML = products.map(p => `<tr>
-        <td>${p.image ? `<img class="thumb" src="${p.image}" alt="">` : '<div class="thumb"></div>'}</td>
-        <td>${isOwner ? `<input id="nm${p.id}" value="${p.name}" style="min-width:150px">` : p.name}</td>
-        <td>${p.category}</td><td>${isOwner ? `<input id="pk${p.id}" value="${p.packaging || ''}" style="width:120px">` : (p.packaging || '-')}</td>
-        <td><input id="pr${p.id}" type="number" value="${p.price}" style="width:75px" ${isOwner ? '' : 'disabled'}></td>
-        <td>${fmt(p.avg_cost || p.cost || 0)}</td>
-        <td><input id="tr${p.id}" type="checkbox" ${p.track ? 'checked' : ''} ${isOwner ? '' : 'disabled'}></td>
-        <td>${p.track ? `<input id="st${p.id}" type="number" value="${p.stock}" style="width:65px" ${isOwner ? '' : 'disabled'}>` : '<span class="muted">N/A</span>'}</td>
-        <td>${p.track ? `<input id="ms${p.id}" type="number" value="${p.minstock}" style="width:65px" ${isOwner ? '' : 'disabled'}>` : '-'}</td>
-        <td>${isOwner ? `<input id="im${p.id}" type="file" accept="image/*" style="max-width:140px;font-size:11px"><button onclick="saveProduct(${p.id})" style="margin-top:4px">Guardar</button>` : '-'}</td>
-      </tr>`).join('');
+      $('prows').innerHTML = products.map(p => `<tr><td>${p.image ? `<img class="thumb" src="${p.image}" alt="">` : '<div class="thumb"></div>'}</td><td>${isOwner ? `<input id="nm${p.id}" value="${p.name}" style="min-width:150px">` : p.name}</td><td>${p.category}</td><td>${isOwner ? `<input id="pk${p.id}" value="${p.packaging || ''}" style="width:120px">` : (p.packaging || '-')}</td><td><input id="pr${p.id}" type="number" value="${p.price}" style="width:75px" ${isOwner ? '' : 'disabled'}></td><td>${fmt(p.avg_cost || p.cost || 0)}</td><td><input id="tr${p.id}" type="checkbox" ${p.track ? 'checked' : ''} ${isOwner ? '' : 'disabled'}></td><td>${p.track ? `<input id="st${p.id}" type="number" value="${p.stock}" style="width:65px" ${isOwner ? '' : 'disabled'}>` : '<span class="muted">N/A</span>'}</td><td>${p.track ? `<input id="ms${p.id}" type="number" value="${p.minstock}" style="width:65px" ${isOwner ? '' : 'disabled'}>` : '-'}</td><td>${isOwner ? `<input id="im${p.id}" type="file" accept="image/*" style="max-width:140px;font-size:11px"><button onclick="saveProduct(${p.id})" style="margin-top:4px">Guardar</button>` : '-'}</td></tr>`).join('');
     }
-    async function createProduct() {
-      const image = (await readImageBase64($('npFile'))) || $('npImgUrl').value.trim();
-      await api('/api/products', { method: 'POST', body: JSON.stringify({ name: $('npName').value.trim(), category: $('npCat').value, packaging: $('npPack').value.trim(), price: +$('npPrice').value, image }) });
-      $('npMsg').textContent = 'Produto adicionado!'; $('npName').value = ''; $('npPack').value = ''; $('npPrice').value = ''; await load();
-    }
-    async function saveProduct(id) {
-      const imgBase64 = await readImageBase64($('im' + id));
-      const body = { name: $('nm' + id).value.trim(), packaging: $('pk' + id)?.value.trim(), price: +$('pr' + id).value, track: $('tr' + id).checked };
-      if ($('st' + id)) body.stock = +$('st' + id).value;
-      if ($('ms' + id)) body.minstock = +$('ms' + id).value;
-      if (imgBase64) body.image = imgBase64;
-      await api('/api/products/' + id, { method: 'PATCH', body: JSON.stringify(body) });
-      await load(); alert('Produto actualizado');
-    }
+    async function createProduct() { const image = (await readImageBase64($('npFile'))) || $('npImgUrl').value.trim(); await api('/api/products', { method: 'POST', body: JSON.stringify({ name: $('npName').value.trim(), category: $('npCat').value, packaging: $('npPack').value.trim(), price: +$('npPrice').value, image }) }); $('npMsg').textContent = 'Produto adicionado!'; $('npName').value = ''; $('npPack').value = ''; $('npPrice').value = ''; await load(); }
+    async function saveProduct(id) { const imgBase64 = await readImageBase64($('im' + id)); const body = { name: $('nm' + id).value.trim(), packaging: $('pk' + id)?.value.trim(), price: +$('pr' + id).value, track: $('tr' + id).checked }; if ($('st' + id)) body.stock = +$('st' + id).value; if ($('ms' + id)) body.minstock = +$('ms' + id).value; if (imgBase64) body.image = imgBase64; await api('/api/products/' + id, { method: 'PATCH', body: JSON.stringify(body) }); await load(); alert('Produto actualizado'); }
     async function loadRecipes() {
       const nonDrinks = products.filter(p => !isDrinkCat(p.category));
       $('recProd').innerHTML = nonDrinks.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
@@ -735,30 +682,55 @@
       $('recSup').innerHTML = supOpts; $('recBulkSup').innerHTML = supOpts;
       recipesCache = await api('/api/recipes'); renderRecipePreview();
       const grouped = new Map();
-      for (const r of recipesCache) {
-        if (!grouped.has(r.product_id)) grouped.set(r.product_id, { name: r.product_name, category: r.category, items: [], cost: 0 });
-        const g = grouped.get(r.product_id); g.items.push(r); g.cost += (r.qty_per_unit || 0) * (r.avg_cost || 0);
-      }
-      $('recipeRows').innerHTML = Array.from(grouped.entries()).map(([pid, g]) => `<tr><td><b>${g.name}</b></td><td>${g.category}</td><td>${g.items.map(i => `<span style="display:inline-flex;gap:6px;background:#f3f4f6;border-radius:999px;padding:3px 9px;margin:2px;font-size:12px"><b>${i.qty_per_unit} ${i.unit}</b> ${i.supply_name}${i.note ? ` · ${i.note}` : ''}<button class="gray" style="padding:1px 6px;font-size:11px" onclick="delRecipe(${pid},${i.supply_id})">×</button></span>`).join('')}</td><td>${fmt(g.cost)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem receitas.</td></tr>';
+      for (const r of recipesCache) { if (!grouped.has(r.product_id)) grouped.set(r.product_id, { name: r.product_name, category: r.category, items: [], cost: 0 }); const g = grouped.get(r.product_id); g.items.push(r); g.cost += (r.qty_per_unit || 0) * (r.avg_cost || 0); }
+      $('recipeRows').innerHTML = Array.from(grouped.entries()).map(([pid, g]) => `<tr><td><b>${g.name}</b></td><td>${g.category}</td><td>${g.items.map(i => `<span style="display:inline-flex;gap:6px;background:#f3f4f6;border-radius:999px;padding:3px 9px;margin:2px;font-size:12px"><b>${i.qty_per_unit} ${i.unit}</b> ${i.supply_name}<button class="gray" style="padding:1px 6px;font-size:11px" onclick="delRecipe(${pid},${i.supply_id})">×</button></span>`).join('')}</td><td>${fmt(g.cost)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem receitas.</td></tr>';
     }
-    function renderRecipePreview() {
-      const list = recipesCache.filter(r => r.product_id === Number($('recProd').value));
-      $('recPreview').innerHTML = list.length ? 'Composição: ' + list.map(r => `<b>${r.qty_per_unit} ${r.unit} ${r.supply_name}</b>`).join(' + ') : 'Sem ingredientes.';
-    }
+    function renderRecipePreview() { const list = recipesCache.filter(r => r.product_id === Number($('recProd').value)); $('recPreview').innerHTML = list.length ? 'Composição: ' + list.map(r => `<b>${r.qty_per_unit} ${r.unit} ${r.supply_name}</b>`).join(' + ') : 'Sem ingredientes.'; }
     async function saveRecipe() { await api('/api/recipes', { method: 'POST', body: JSON.stringify({ product_id: +$('recProd').value, supply_id: +$('recSup').value, qty_per_unit: +$('recQty').value, optional: $('recOpt').value === '1', note: $('recNote').value.trim() }) }); await loadRecipes(); }
     async function saveRecipeBulk() { const r = await api('/api/recipes/bulk', { method: 'POST', body: JSON.stringify({ category: $('recCat').value, supply_id: +$('recBulkSup').value, qty_per_unit: +$('recBulkQty').value, note: $('recBulkNote').value.trim() }) }); $('recBulkMsg').textContent = `Aplicado a ${r.updated} produto(s).`; await loadRecipes(); }
     async function delRecipe(pid, sid) { await api(`/api/recipes/${pid}/${sid}`, { method: 'DELETE' }); await loadRecipes(); }
+
+    function renderGrowthChart(series) {
+      if (!series.length) { $('growthChart').innerHTML = '<p class="muted">Sem dados suficientes para o gráfico.</p>'; return; }
+      const w = 560, h = 210, pad = 28;
+      const maxVal = Math.max(1, ...series.flatMap(s => [s.revenue, s.outflows]));
+      const stepX = series.length > 1 ? (w - pad * 2) / (series.length - 1) : 0;
+      const pt = (val, i) => `${pad + i * stepX},${h - pad - (val / maxVal) * (h - pad * 2)}`;
+      const revLine = series.map((s, i) => pt(s.revenue, i)).join(' ');
+      const outLine = series.map((s, i) => pt(s.outflows, i)).join(' ');
+      $('growthChart').innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto">
+          <line x1="${pad}" y1="${h - pad}" x2="${w - pad}" y2="${h - pad}" stroke="#d1d5db"/>
+          <polyline fill="none" stroke="#059669" stroke-width="2.5" points="${revLine}"/>
+          <polyline fill="none" stroke="#b5121b" stroke-width="2.5" stroke-dasharray="4 3" points="${outLine}"/>
+          <text x="${pad}" y="16" font-size="11" fill="#059669">■ Receitas</text>
+          <text x="${pad + 80}" y="16" font-size="11" fill="#b5121b">--- Saídas/Compras</text>
+        </svg>`;
+    }
+    function renderExpenseChart(rows) {
+      if (!rows.length) { $('expenseChart').innerHTML = '<p class="muted">Sem despesas no período.</p>'; return; }
+      const maxVal = Math.max(1, ...rows.map(r => r.total));
+      $('expenseChart').innerHTML = rows.map(r => {
+        const pct = Math.round((r.total / maxVal) * 100);
+        return `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><b>${r.category || 'Outros'}</b><span>${fmt(r.total)}</span></div><div style="background:#e5e7eb;border-radius:999px;height:10px;overflow:hidden;margin-top:4px"><div style="background:#1f2937;width:${pct}%;height:100%"></div></div></div>`;
+      }).join('');
+    }
     async function loadReport() {
-      const r = await api('/api/reports/cogs?days=' + $('repDays').value);
+      const days = $('repDays').value;
+      const r = await api('/api/reports/cogs?days=' + days);
       lastReport = r;
-      $('repMetrics').innerHTML = `
-        <div class="metric"><small>Receita</small><strong>${fmt(r.revenue)}</strong></div>
-        <div class="metric"><small>Compras (Caixa / Dívida)</small><strong>${fmt(r.purchases_cash)} / ${fmt(r.purchases_funder)}</strong></div>
-        <div class="metric"><small>CMV Receitas</small><strong>${fmt(r.recipe_cogs)}</strong></div>
-        <div class="metric"><small>Despesas</small><strong>${fmt(r.expenses_total)}</strong></div>
-        <div class="metric"><small>Resultado estimado</small><strong>${fmt(r.estimated_net_profit)}</strong></div>
-      `;
+      $('repMetrics').innerHTML = `<div class="metric"><small>Receita</small><strong>${fmt(r.revenue)}</strong></div><div class="metric"><small>Compras (Caixa / Dívida)</small><strong>${fmt(r.purchases_cash)} / ${fmt(r.purchases_funder)}</strong></div><div class="metric"><small>CMV Receitas</small><strong>${fmt(r.recipe_cogs)}</strong></div><div class="metric"><small>Despesas</small><strong>${fmt(r.expenses_total)}</strong></div><div class="metric"><small>Resultado estimado</small><strong>${fmt(r.estimated_net_profit)}</strong></div>`;
       $('repCatRows').innerHTML = (r.categories || []).map(c => `<tr><td>${c.category}</td><td>${c.units}</td><td>${fmt(c.revenue)}</td><td>${(c.share * 100).toFixed(1)}%</td><td>${fmt(c.allocated_shared)}</td><td>${fmt(c.estimated_margin)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sem vendas no período.</td></tr>';
+      if (me.role === 'owner') {
+        const h = await api('/api/business-health?days=' + days);
+        const cls = h.status === 'Saudável' ? 'b-ok' : (h.status === 'Atenção' ? 'b-soon' : 'b-overdue');
+        $('healthBadge').className = 'badge ' + cls;
+        $('healthBadge').textContent = h.status;
+        $('healthReasons').textContent = h.reasons.join(' ');
+        $('healthMetrics').innerHTML = `<div class="metric"><small>Caixa estimado</small><strong>${fmt(h.cash_estimate)}</strong></div><div class="metric"><small>Margem bruta</small><strong>${h.gross_margin_pct}%</strong></div><div class="metric"><small>Fixos mensais</small><strong>${fmt(h.monthly_obligations)}</strong></div><div class="metric"><small>Fiado em aberto</small><strong>${fmt(h.credit_open)}</strong></div><div class="metric"><small>Dívida / Receita</small><strong>${h.debt_ratio_pct}%</strong></div>`;
+        renderGrowthChart(h.series || []);
+        renderExpenseChart(h.expense_breakdown || []);
+      }
     }
     function exportCsv() {
       if (!lastReport) return;
