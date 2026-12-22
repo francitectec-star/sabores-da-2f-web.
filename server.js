@@ -442,7 +442,9 @@ function buildBackupPayload() {
     items: db.prepare("SELECT * FROM items").all(),
     expenses: db.prepare("SELECT * FROM expenses").all(),
     moves: db.prepare("SELECT * FROM moves").all(),
-    users: db.prepare("SELECT id,name,username,password,role,active FROM users").all()
+    users: db.prepare("SELECT id,name,username,password,role,active FROM users").all(),
+    sale_consumptions: db.prepare("SELECT * FROM sale_consumptions").all(),
+    obligation_payments: db.prepare("SELECT * FROM obligation_payments").all()
   };
 }
 
@@ -483,7 +485,7 @@ app.post("/api/restore", auth, owner, (req, res) => {
   fs.writeFileSync(safetyFile, JSON.stringify(buildBackupPayload(), null, 2));
 
   db.transaction(() => {
-    db.exec("DELETE FROM items; DELETE FROM sales; DELETE FROM expenses; DELETE FROM moves; DELETE FROM product_recipes; DELETE FROM supplies; DELETE FROM products; DELETE FROM debt_entries; DELETE FROM funders; DELETE FROM obligations;");
+    db.exec("DELETE FROM sale_consumptions; DELETE FROM obligation_payments; DELETE FROM items; DELETE FROM sales; DELETE FROM expenses; DELETE FROM moves; DELETE FROM product_recipes; DELETE FROM supplies; DELETE FROM products; DELETE FROM debt_entries; DELETE FROM funders; DELETE FROM obligations;");
     const insP = db.prepare("INSERT INTO products(id,name,category,packaging,price,cost,avg_cost,image,active,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const p of b.products) insP.run(p.id, p.name, p.category, p.packaging || "", p.price, p.cost || 0, p.avg_cost || 0, p.image || "", p.active ?? 1, p.track ?? 0, p.stock ?? 0, p.minstock ?? 0);
     const insSup = db.prepare("INSERT INTO supplies(id,name,unit,stock,minstock,avg_cost,shared_pool,active) VALUES(?,?,?,?,?,?,?,?)");
@@ -504,6 +506,15 @@ app.post("/api/restore", auth, owner, (req, res) => {
     for (const e of b.expenses || []) insEx.run(e.id, e.description, e.amount, e.source, e.funder_id || null, e.interest_rate || 0, e.category, e.status || "active", e.voided_at || null, e.created);
     const insMv = db.prepare("INSERT INTO moves(id,product_id,supply_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,voided_at,void_reason,user_name,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     for (const m of b.moves || []) insMv.run(m.id, m.product_id, m.supply_id, m.kind, m.qty, m.unit_cost ?? 0, m.source || "cash", m.funder_id || null, m.interest_rate || 0, m.note || "", m.status || "active", m.voided_at || null, m.void_reason || null, m.user_name || "", m.created);
+    const insC = db.prepare("INSERT INTO sale_consumptions(id,sale_id,item_id,supply_id,supply_name,qty,unit_cost,created) VALUES(?,?,?,?,?,?,?,?)");
+    for (const c of b.sale_consumptions || []) insC.run(c.id,c.sale_id,c.item_id,c.supply_id,c.supply_name,c.qty,c.unit_cost||0,c.created);
+    const insOP = db.prepare("INSERT INTO obligation_payments(id,obligation_id,amount,payment_method,user_name,created) VALUES(?,?,?,?,?,?)");
+    for (const p of b.obligation_payments || []) insOP.run(p.id,p.obligation_id,p.amount,p.payment_method,p.user_name,p.created);
+    if (Array.isArray(b.users) && b.users.length) {
+      db.prepare("DELETE FROM users").run();
+      const insU = db.prepare("INSERT INTO users(id,name,username,password,role,active) VALUES(?,?,?,?,?,?)");
+      for (const u of b.users) insU.run(u.id,u.name,u.username,u.password,u.role,u.active ?? 1);
+    }
   })();
 
   db.pragma("wal_checkpoint(TRUNCATE)");
