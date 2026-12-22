@@ -669,6 +669,60 @@ app.post("/api/funders", auth, owner, (req, res) => {
   }
 });
 
+app.patch("/api/funders/:id", auth, owner, (req, res) => {
+  const id = Number(req.params.id);
+  const f = db.prepare("SELECT * FROM funders WHERE id=? AND active=1").get(id);
+  if (!f) return res.status(404).json({ error: "Financiador não encontrado." });
+
+  const name = req.body.name !== undefined ? String(req.body.name).trim() : f.name;
+  const kind = ["banco", "pessoa", "socio"].includes(req.body.kind) ? req.body.kind : f.kind;
+  const phone = req.body.phone !== undefined ? String(req.body.phone).trim() : f.phone;
+  const default_rate = req.body.default_rate !== undefined ? Math.max(0, Number(req.body.default_rate) || 0) : f.default_rate;
+  if (!name) return res.status(400).json({ error: "Nome obrigatório." });
+
+  db.prepare("UPDATE funders SET name=?, kind=?, phone=?, default_rate=? WHERE id=?")
+    .run(name, kind, phone, default_rate, id);
+  res.json({ ok: true });
+});
+
+app.post("/api/funders/entries/:id/rate", auth, owner, (req, res) => {
+  const id = Number(req.params.id);
+  const newRate = Math.max(0, Number(req.body.rate_percent));
+  if (Number.isNaN(newRate)) return res.status(400).json({ error: "Percentagem inválida." });
+
+  try {
+    db.transaction(() => {
+      const entry = db.prepare("SELECT * FROM debt_entries WHERE id=? AND entry_type='funding'").get(id);
+      if (!entry) throw new Error("Lançamento de empréstimo/compra financiada não encontrado.");
+
+      const principal = Number(entry.principal_delta) || 0;
+      const oldRate = Number(entry.rate_percent) || 0;
+      const oldInterest = principal * (oldRate / 100);
+      const newInterest = principal * (newRate / 100);
+      const diffInterest = newInterest - oldInterest;
+
+      db.prepare("UPDATE debt_entries SET rate_percent=? WHERE id=?").run(newRate, id);
+      db.prepare("UPDATE funders SET interest_balance = MAX(0, interest_balance + ?) WHERE id=?")
+        .run(diffInterest, entry.funder_id);
+
+      db.prepare(`
+        INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,note,user_name)
+        VALUES(?, 'interest', 0, ?, ?, ?, ?, ?)
+      `).run(
+        entry.funder_id,
+        diffInterest,
+        newRate,
+        entry.due_date || "",
+        `Ajuste de taxa (${oldRate}% → ${newRate}%) no lançamento #${id}`,
+        req.session.u.name
+      );
+    })();
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
 app.post("/api/funders/loan", auth, owner, (req, res) => {
   const funder_id = Number(req.body.funder_id);
   const amount = Number(req.body.amount) || 0;
