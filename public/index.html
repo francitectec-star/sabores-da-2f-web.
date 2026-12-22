@@ -192,7 +192,7 @@
             <label class="field">Tipo<select id="sk"><option value="compra">Entrada / Compra</option><option value="perda">Perda / Quebra</option><option value="acerto">Acerto positivo</option></select></label>
             <label class="field">Data da compra<input id="sdateMove" type="date"></label>
             <label class="field">Quantidade *<input id="sq" type="number" min="1"></label>
-            <label class="field">Valor da compra (MT)<input id="scost" type="number" placeholder="0"></label>
+            <label class="field">Valor total da compra (MT)<input id="scost" type="number" placeholder="0"></label>
             <label class="field">Origem<select id="ssource" onchange="toggleFunder('s')"><option value="cash">Caixa</option><option value="funder">Fora do caixa (Financiador)</option></select></label>
             <label class="field hide" id="sfunderWrap">Financiador<select id="sfunder"></select></label>
             <label class="field hide" id="srateWrap">Juro (%)<input id="srate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
@@ -220,7 +220,7 @@
             <label class="field">Tipo<select id="supKind"><option value="compra">Entrada / Compra</option><option value="uso">Saída (Uso cozinha)</option><option value="perda">Perda / Estrago</option></select></label>
             <label class="field">Data da compra<input id="supDateMove" type="date"></label>
             <label class="field">Quantidade *<input id="supQty" type="number" step="0.5" min="0.5"></label>
-            <label class="field">Valor da compra (MT)<input id="supCost" type="number" placeholder="0"></label>
+            <label class="field">Valor total da compra (MT)<input id="supCost" type="number" placeholder="0"></label>
             <label class="field">Origem<select id="supSource" onchange="toggleFunder('sup')"><option value="cash">Caixa</option><option value="funder">Fora do caixa (Financiador)</option></select></label>
             <label class="field hide" id="supfunderWrap">Financiador<select id="supfunder"></select></label>
             <label class="field hide" id="suprateWrap">Juro (%)<input id="suprate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
@@ -234,7 +234,7 @@
 
         <div class="box" style="overflow-x:auto">
           <h3 style="margin-top:0">3. Diário de Movimentos & Estornos</h3>
-          <table><thead><tr><th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th><th>Valor</th><th>Origem</th><th>Estado</th><th>Responsável</th><th>Obs.</th><th>Ações</th></tr></thead><tbody id="moveRows"></tbody></table>
+          <table><thead><tr><th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th><th>Custo total</th><th>Origem</th><th>Estado</th><th>Responsável</th><th>Obs.</th><th>Ações</th></tr></thead><tbody id="moveRows"></tbody></table>
         </div>
       </section>
 
@@ -364,8 +364,8 @@
         </div>
 
         <div class="box" style="overflow-x:auto">
-          <h3 style="margin-top:0">Rateio proporcional de consumíveis por categoria</h3>
-          <table><thead><tr><th>Categoria</th><th>Unidades</th><th>Receita</th><th>Peso</th><th>Rateio consumíveis</th><th>Margem estimada</th></tr></thead><tbody id="repCatRows"></tbody></table>
+          <h3 style="margin-top:0">Margem estimada por categoria (CMV proporcional)</h3>
+          <table><thead><tr><th>Categoria</th><th>Unidades</th><th>Receita</th><th>Peso</th><th>CMV alocado</th><th>Margem estimada</th></tr></thead><tbody id="repCatRows"></tbody></table>
         </div>
       </section>
 
@@ -763,7 +763,7 @@
         confirmText: 'Guardar alteração',
         html: `
           <label class="field">Quantidade<input id="dlgMvQty" type="number" step="0.5" min="0.5" value="${qtyAtual}"></label>
-          <label class="field">Valor da compra (MT)<input id="dlgMvCost" type="number" value="${costAtual}"></label>
+          <label class="field">Valor total da compra (MT)<input id="dlgMvCost" type="number" value="${costAtual}"></label>
           <label class="field">Observação<input id="dlgMvNote" value="${String(noteAtual || '').replace(/"/g, '&quot;')}"></label>
         `,
         onConfirm: async () => {
@@ -896,8 +896,8 @@
     }
     async function loadReport() {
       const days = $('repDays').value, r = await api('/api/reports/cogs?days=' + days); lastReport = r;
-      $('repMetrics').innerHTML = `<div class="metric"><small>Receita</small><strong>${fmt(r.revenue)}</strong></div><div class="metric"><small>Compras (Caixa / Dívida)</small><strong>${fmt(r.purchases_cash)} / ${fmt(r.purchases_funder)}</strong></div><div class="metric"><small>CMV Receitas</small><strong>${fmt(r.recipe_cogs)}</strong></div><div class="metric"><small>Despesas</small><strong>${fmt(r.expenses_total)}</strong></div><div class="metric"><small>Resultado estimado</small><strong>${fmt(r.estimated_net_profit)}</strong></div>`;
-      $('repCatRows').innerHTML = (r.categories || []).map(c => `<tr><td>${c.category}</td><td>${c.units}</td><td>${fmt(c.revenue)}</td><td>${(c.share * 100).toFixed(1)}%</td><td>${fmt(c.allocated_shared)}</td><td>${fmt(c.estimated_margin)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sem vendas no período.</td></tr>';
+      $('repMetrics').innerHTML = `<div class="metric"><small>Receita</small><strong>${fmt(r.revenue)}</strong></div><div class="metric"><small>Compras registadas (Caixa / Dívida)</small><strong>${fmt(r.purchases_cash)} / ${fmt(r.purchases_funder)}</strong></div><div class="metric"><small>CMV Receitas</small><strong>${fmt(r.recipe_cogs)}</strong></div><div class="metric"><small>Despesas</small><strong>${fmt(r.expenses_total)}</strong></div><div class="metric"><small>Resultado estimado</small><strong>${fmt(r.estimated_net_profit)}</strong></div>`;
+      $('repCatRows').innerHTML = (r.categories || []).map(c => `<tr><td>${c.category}</td><td>${c.units}</td><td>${fmt(c.revenue)}</td><td>${(c.share * 100).toFixed(1)}%</td><td>${fmt(c.allocated_recipe_cogs)}</td><td>${fmt(c.estimated_margin)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sem vendas no período.</td></tr>';
       if (me.role === 'owner') {
         const h = await api('/api/business-health?days=' + days);
         const cls = h.status === 'Saudável' ? 'b-ok' : (h.status === 'Atenção' ? 'b-soon' : 'b-overdue');
