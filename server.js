@@ -303,10 +303,12 @@ if (!db.prepare("SELECT COUNT(*) n FROM product_recipes").get().n) {
 }
 
 if (!db.prepare("SELECT COUNT(*) n FROM users").get().n) {
+  if (process.env.NODE_ENV === "production" && (!process.env.OWNER_PASSWORD || process.env.OWNER_PASSWORD.length < 12)) {
+    throw new Error("Defina OWNER_PASSWORD (mínimo 12 caracteres) antes do primeiro arranque em produção.");
+  }
+  const initialPassword = process.env.OWNER_PASSWORD || "MudeEstaSenha123!";
   db.prepare("INSERT INTO users(name,username,password,role) VALUES(?,?,?,'owner')").run(
-    ownerName,
-    process.env.OWNER_USERNAME || "admin",
-    bcrypt.hashSync(process.env.OWNER_PASSWORD || "MudeEstaSenha123!", 12)
+    ownerName, process.env.OWNER_USERNAME || "admin", bcrypt.hashSync(initialPassword, 12)
   );
 }
 
@@ -462,11 +464,24 @@ function writeDailyBackup() {
 try { writeDailyBackup(); } catch (_) {}
 setInterval(() => { try { writeDailyBackup(); } catch (_) {} }, 6 * 60 * 60 * 1000);
 
-app.post("/api/login", (req, res) => {
-  const u = db.prepare("SELECT * FROM users WHERE username=? AND active=1").get(req.body.username);
-  if (!u || !bcrypt.compareSync(req.body.password || "", u.password)) return res.status(401).json({ error: "Credenciais inválidas." });
-  req.session.u = { id: u.id, name: u.name, role: u.role };
-  res.json(req.session.u);
+const loginAttempts = new Map();
+app.post("/api/login", (req, res, next) => {
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  const entry = loginAttempts.get(key) || { count: 0, resetAt: now + 15 * 60 * 1000 };
+  if (entry.resetAt <= now) { entry.count = 0; entry.resetAt = now + 15 * 60 * 1000; }
+  if (entry.count >= 10) return res.status(429).json({ error: "Demasiadas tentativas. Aguarde 15 minutos e tente novamente." });
+  const u = db.prepare("SELECT * FROM users WHERE username=? AND active=1").get(String(req.body.username || "").trim());
+  if (!u || !bcrypt.compareSync(req.body.password || "", u.password)) {
+    entry.count += 1; loginAttempts.set(key, entry);
+    return res.status(401).json({ error: "Credenciais inválidas." });
+  }
+  loginAttempts.delete(key);
+  req.session.regenerate((err) => {
+    if (err) return next(err);
+    req.session.u = { id: u.id, name: u.name, role: u.role };
+    req.session.save((saveErr) => saveErr ? next(saveErr) : res.json(req.session.u));
+  });
 });
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get("/api/me", auth, (req, res) => res.json(req.session.u));
