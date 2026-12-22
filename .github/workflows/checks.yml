@@ -23,7 +23,7 @@ jobs:
           python3 - <<'PY'
           import re
           html = open("public/index.html", encoding="utf-8").read()
-          scripts = re.findall(r"<script(?:\\s[^>]*)?>([\\s\\S]*?)</script>", html, re.I)
+          scripts = re.findall(r"<script(?:\s[^>]*)?>([\s\S]*?)</script>", html, re.I)
           if not scripts:
               raise SystemExit("No inline scripts found")
           for i, script in enumerate(scripts):
