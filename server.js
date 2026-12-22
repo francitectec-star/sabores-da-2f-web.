@@ -309,6 +309,13 @@ app.use(express.static(path.join(__dirname, "public")));
 const auth = (req, res, next) => req.session.u ? next() : res.status(401).json({ error: "Inicie sessão." });
 const owner = (req, res, next) => req.session.u.role === "owner" ? next() : res.status(403).json({ error: "Acesso reservado ao proprietário." });
 
+function normalizeDateInput(val) {
+  const s = String(val || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s} 12:00:00`;
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(s)) return s.replace("T", " ").slice(0, 19);
+  return null;
+}
+
 function calcWeightedAvg(prevStock, prevAvg, addedQty, addedCost) {
   if (addedQty <= 0 || addedCost <= 0) return prevAvg || 0;
   const safePrevStock = Math.max(0, Number(prevStock) || 0);
@@ -334,7 +341,7 @@ function addMonthsKeepDay(dateStr, months) {
   return `${ny}-${String(nm).padStart(2, "0")}-${String(nd).padStart(2, "0")}`;
 }
 
-function registerFundingDebt({ funder_id, amount, rate_percent = 0, due_date = "", ref_table = "", ref_id = null, note = "", user_name = "" }) {
+function registerFundingDebt({ funder_id, amount, rate_percent = 0, due_date = "", ref_table = "", ref_id = null, note = "", user_name = "", created = null }) {
   const fid = Number(funder_id);
   const amt = Number(amount) || 0;
   const rate = Math.max(0, Number(rate_percent) || 0);
@@ -347,16 +354,17 @@ function registerFundingDebt({ funder_id, amount, rate_percent = 0, due_date = "
   db.prepare("UPDATE funders SET principal_balance = principal_balance + ?, interest_balance = interest_balance + ? WHERE id=?")
     .run(amt, interestAmt, fid);
 
+  const createdAt = created || new Date().toISOString().replace("T", " ").slice(0, 19);
   db.prepare(`
-    INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name)
-    VALUES(?,'funding',?,?,?,?, ?,?,?,?)
-  `).run(fid, amt, 0, rate, due, ref_table, ref_id, note, user_name);
+    INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name,created)
+    VALUES(?,'funding',?,?,?,?, ?,?,?,?,?)
+  `).run(fid, amt, 0, rate, due, ref_table, ref_id, note, user_name, createdAt);
 
   if (interestAmt > 0) {
     db.prepare(`
-      INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name)
-      VALUES(?,'interest',0,?,?,?, ?,?,?,?)
-    `).run(fid, interestAmt, rate, due, ref_table, ref_id, `Juro (${rate}%) · ${note}`, user_name);
+      INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name,created)
+      VALUES(?,'interest',0,?,?,?, ?,?,?,?,?)
+    `).run(fid, interestAmt, rate, due, ref_table, ref_id, `Juro (${rate}%) · ${note}`, user_name, createdAt);
   }
 }
 
@@ -729,11 +737,12 @@ app.post("/api/funders/loan", auth, owner, (req, res) => {
   const rate_percent = Math.max(0, Number(req.body.rate_percent) || 0);
   const due_date = (req.body.due_date || "").trim();
   const note = (req.body.note || "Empréstimo externo").trim();
+  const created = normalizeDateInput(req.body.date);
   if (!funder_id || amount <= 0) return res.status(400).json({ error: "Financiador e valor são obrigatórios." });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(due_date)) return res.status(400).json({ error: "Indique a data de pagamento do empréstimo." });
   try {
     db.transaction(() => {
-      registerFundingDebt({ funder_id, amount, rate_percent, due_date, ref_table: "loan", note, user_name: req.session.u.name });
+      registerFundingDebt({ funder_id, amount, rate_percent, due_date, ref_table: "loan", note, user_name: req.session.u.name, created });
     })();
     res.json({ ok: true });
   } catch (e) {
@@ -848,6 +857,7 @@ app.post("/api/sales", auth, (req, res) => {
   const customer_name = (req.body.customer_name || "").trim();
   const customer_phone = (req.body.customer_phone || "").trim();
   const note = (req.body.note || "").trim();
+  const createdAt = normalizeDateInput(req.body.date) || new Date().toISOString().replace("T", " ").slice(0, 19);
 
   if (!a.length) return res.status(400).json({ error: "Venda vazia" });
   if (mode === "credit" && !customer_name) return res.status(400).json({ error: "Indique o nome do cliente para pedidos em Fiado." });
@@ -869,22 +879,22 @@ app.post("/api/sales", auth, (req, res) => {
   const recipeStmt = db.prepare("SELECT r.supply_id, r.qty_per_unit, s.avg_cost FROM product_recipes r JOIN supplies s ON s.id=r.supply_id WHERE r.product_id=?");
 
   const result = db.transaction(() => {
-    const paidAt = status === "paid" ? new Date().toISOString() : null;
-    const z = db.prepare("INSERT INTO sales(total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-      .run(total, 0, pay, amount_paid, change_amount, status, customer_name || null, customer_phone || null, note || null, paidAt, req.session.u.id);
+    const paidAt = status === "paid" ? createdAt : null;
+    const z = db.prepare("INSERT INTO sales(total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(total, 0, pay, amount_paid, change_amount, status, customer_name || null, customer_phone || null, note || null, paidAt, req.session.u.id, createdAt);
     let cogsSum = 0;
     for (const x of lines) {
       db.prepare("INSERT INTO items(sale_id,product_id,name,qty,price,total) VALUES(?,?,?,?,?,?)").run(z.lastInsertRowid, x.p.id, x.p.name, x.qty, x.p.price, x.total);
       if (x.p.track) {
         cogsSum += x.qty * (x.p.avg_cost || x.p.cost || 0);
         db.prepare("UPDATE products SET stock=stock-? WHERE id=?").run(x.qty, x.p.id);
-        db.prepare("INSERT INTO moves(product_id,kind,qty,note,status,user_name) VALUES(?,?,?,?,'active',?)").run(x.p.id, "venda", -x.qty, "Venda #" + z.lastInsertRowid, req.session.u.name);
+        db.prepare("INSERT INTO moves(product_id,kind,qty,note,status,user_name,created) VALUES(?,?,?,?,'active',?,?)").run(x.p.id, "venda", -x.qty, "Venda #" + z.lastInsertRowid, req.session.u.name, createdAt);
       }
       for (const r of recipeStmt.all(x.p.id)) {
         const used = r.qty_per_unit * x.qty;
         cogsSum += used * (r.avg_cost || 0);
         db.prepare("UPDATE supplies SET stock=stock-? WHERE id=?").run(used, r.supply_id);
-        db.prepare("INSERT INTO moves(supply_id,kind,qty,note,status,user_name) VALUES(?,?,?,?,'active',?)").run(r.supply_id, "consumo_receita", -used, "Venda #" + z.lastInsertRowid, req.session.u.name);
+        db.prepare("INSERT INTO moves(supply_id,kind,qty,note,status,user_name,created) VALUES(?,?,?,?,'active',?,?)").run(r.supply_id, "consumo_receita", -used, "Venda #" + z.lastInsertRowid, req.session.u.name, createdAt);
       }
     }
     db.prepare("UPDATE sales SET cogs_amount=? WHERE id=?").run(cogsSum, z.lastInsertRowid);
@@ -906,6 +916,16 @@ app.post("/api/sales/:id/settle", auth, (req, res) => {
   const change_amount = pay === "cash" ? Math.max(0, amount_paid - s.total) : 0;
   db.prepare("UPDATE sales SET status='paid', payment=?, amount_paid=?, change_amount=?, paid_at=CURRENT_TIMESTAMP WHERE id=?").run(pay, amount_paid, change_amount, s.id);
   res.json({ ok: true, change_amount });
+});
+
+app.patch("/api/sales/:id/date", auth, owner, (req, res) => {
+  const dt = normalizeDateInput(req.body.date);
+  if (!dt) return res.status(400).json({ error: "Data inválida (use AAAA-MM-DD)." });
+  const s = db.prepare("SELECT * FROM sales WHERE id=?").get(req.params.id);
+  if (!s) return res.status(404).json({ error: "Venda não encontrada." });
+  const paidAt = s.status === "paid" ? dt : null;
+  db.prepare("UPDATE sales SET created=?, paid_at=? WHERE id=?").run(dt, paidAt, s.id);
+  res.json({ ok: true });
 });
 
 app.post("/api/sales/:id/void", auth, owner, (req, res) => {
@@ -1001,16 +1021,17 @@ app.post("/api/expenses", auth, owner, (req, res) => {
   const funder_id = source === "funder" ? Number(b.funder_id) || null : null;
   const interest_rate = source === "funder" ? Math.max(0, Number(b.interest_rate) || 0) : 0;
   const due_date = source === "funder" ? (b.due_date || "").trim() : "";
+  const createdAt = normalizeDateInput(b.date || b.created_at) || new Date().toISOString().replace("T", " ").slice(0, 19);
   if (source === "funder" && !funder_id) return res.status(400).json({ error: "Selecione o financiador para despesas fora do caixa." });
 
   try {
     db.transaction(() => {
-      const r = db.prepare("INSERT INTO expenses(description,amount,source,funder_id,interest_rate,category,status) VALUES(?,?,?,?,?,?,'active')")
-        .run(b.description.trim(), amount, source, funder_id, interest_rate, b.category || "Operacional");
+      const r = db.prepare("INSERT INTO expenses(description,amount,source,funder_id,interest_rate,category,status,created) VALUES(?,?,?,?,?,?,'active',?)")
+        .run(b.description.trim(), amount, source, funder_id, interest_rate, b.category || "Operacional", createdAt);
       if (source === "funder") {
         registerFundingDebt({
           funder_id, amount, rate_percent: interest_rate, due_date, ref_table: "expenses", ref_id: r.lastInsertRowid,
-          note: `Despesa: ${b.description.trim()}`, user_name: req.session.u.name
+          note: `Despesa: ${b.description.trim()}`, user_name: req.session.u.name, created: createdAt
         });
       }
     })();
@@ -1020,6 +1041,14 @@ app.post("/api/expenses", auth, owner, (req, res) => {
   }
 });
 app.get("/api/expenses", auth, owner, (req, res) => res.json(db.prepare("SELECT e.*, f.name funder_name FROM expenses e LEFT JOIN funders f ON f.id=e.funder_id ORDER BY e.id DESC LIMIT 100").all()));
+app.patch("/api/expenses/:id/date", auth, owner, (req, res) => {
+  const dt = normalizeDateInput(req.body.date);
+  if (!dt) return res.status(400).json({ error: "Data inválida (use AAAA-MM-DD)." });
+  const e = db.prepare("SELECT * FROM expenses WHERE id=?").get(req.params.id);
+  if (!e) return res.status(404).json({ error: "Despesa não encontrada." });
+  db.prepare("UPDATE expenses SET created=? WHERE id=?").run(dt, e.id);
+  res.json({ ok: true });
+});
 app.post("/api/expenses/:id/void", auth, owner, (req, res) => {
   const e = db.prepare("SELECT * FROM expenses WHERE id=?").get(req.params.id);
   if (!e) return res.status(404).json({ error: "Despesa não encontrada." });
@@ -1038,6 +1067,7 @@ app.post("/api/stock", auth, (req, res) => {
   const newPack = (b.new_packaging || "").trim();
   const newPrice = Number(b.new_price) || 0;
   const cat = ["Refresco", "Água", "Sumo"].includes(b.new_category) ? b.new_category : "Refresco";
+  const createdAt = normalizeDateInput(b.date) || new Date().toISOString().replace("T", " ").slice(0, 19);
 
   try {
     const out = db.transaction(() => {
@@ -1073,13 +1103,13 @@ app.post("/api/stock", auth, (req, res) => {
       const newAvg = kind === "compra" ? calcWeightedAvg(p.stock, p.avg_cost || p.cost || 0, qty, costTotal) : (p.avg_cost || 0);
 
       db.prepare("UPDATE products SET track=1, stock=stock+?, avg_cost=? WHERE id=?").run(delta, newAvg, p.id);
-      const mv = db.prepare("INSERT INTO moves(product_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,user_name) VALUES(?,?,?,?,?,?,?,?,'active',?)")
-        .run(p.id, kind, delta, costTotal, source, funder_id, interest_rate, (b.note || "").trim(), req.session.u.name);
+      const mv = db.prepare("INSERT INTO moves(product_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,user_name,created) VALUES(?,?,?,?,?,?,?,?,'active',?,?)")
+        .run(p.id, kind, delta, costTotal, source, funder_id, interest_rate, (b.note || "").trim(), req.session.u.name, createdAt);
 
       if (source === "funder" && kind === "compra" && costTotal > 0) {
         registerFundingDebt({
           funder_id, amount: costTotal, rate_percent: interest_rate, due_date, ref_table: "moves", ref_id: mv.lastInsertRowid,
-          note: `Compra bebida: ${p.name} (${qty}x)`, user_name: req.session.u.name
+          note: `Compra bebida: ${p.name} (${qty}x)`, user_name: req.session.u.name, created: createdAt
         });
       }
       const updated = db.prepare("SELECT stock, avg_cost FROM products WHERE id=?").get(p.id);
@@ -1097,6 +1127,7 @@ app.post("/api/supplies/move", auth, (req, res) => {
   const b = req.body;
   const kind = b.kind || "compra";
   const newSupName = (b.new_name || "").trim();
+  const createdAt = normalizeDateInput(b.date) || new Date().toISOString().replace("T", " ").slice(0, 19);
 
   try {
     const out = db.transaction(() => {
@@ -1130,13 +1161,13 @@ app.post("/api/supplies/move", auth, (req, res) => {
       const newAvg = kind === "compra" ? calcWeightedAvg(s.stock, s.avg_cost || 0, qty, costTotal) : (s.avg_cost || 0);
 
       db.prepare("UPDATE supplies SET stock=stock+?, avg_cost=? WHERE id=?").run(delta, newAvg, s.id);
-      const mv = db.prepare("INSERT INTO moves(supply_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,user_name) VALUES(?,?,?,?,?,?,?,?,'active',?)")
-        .run(s.id, kind, delta, costTotal, source, funder_id, interest_rate, (b.note || "").trim(), req.session.u.name);
+      const mv = db.prepare("INSERT INTO moves(supply_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,user_name,created) VALUES(?,?,?,?,?,?,?,?,'active',?,?)")
+        .run(s.id, kind, delta, costTotal, source, funder_id, interest_rate, (b.note || "").trim(), req.session.u.name, createdAt);
 
       if (source === "funder" && kind === "compra" && costTotal > 0) {
         registerFundingDebt({
           funder_id, amount: costTotal, rate_percent: interest_rate, due_date, ref_table: "moves", ref_id: mv.lastInsertRowid,
-          note: `Compra insumo: ${s.name} (${qty} ${s.unit})`, user_name: req.session.u.name
+          note: `Compra insumo: ${s.name} (${qty} ${s.unit})`, user_name: req.session.u.name, created: createdAt
         });
       }
       const updated = db.prepare("SELECT stock, avg_cost FROM supplies WHERE id=?").get(s.id);
@@ -1157,6 +1188,15 @@ app.get("/api/moves", auth, (req, res) => {
     LEFT JOIN funders f ON f.id=m.funder_id
     ORDER BY m.id DESC LIMIT 200
   `).all());
+});
+
+app.patch("/api/moves/:id/date", auth, owner, (req, res) => {
+  const dt = normalizeDateInput(req.body.date);
+  if (!dt) return res.status(400).json({ error: "Data inválida (use AAAA-MM-DD)." });
+  const m = db.prepare("SELECT * FROM moves WHERE id=?").get(req.params.id);
+  if (!m) return res.status(404).json({ error: "Movimento não encontrado." });
+  db.prepare("UPDATE moves SET created=? WHERE id=?").run(dt, m.id);
+  res.json({ ok: true });
 });
 
 app.patch("/api/moves/:id", auth, owner, (req, res) => {
