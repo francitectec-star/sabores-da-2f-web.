@@ -10,14 +10,14 @@
     header{background:#111827;color:white;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:10px}
     header b{font-size:19px}header em{color:#f5d51c;font-style:normal}
     .layout{display:flex;min-height:calc(100vh - 55px)}
-    nav{background:#1f2937;width:230px;padding:12px;flex-shrink:0}
+    nav{background:#1f2937;width:235px;padding:12px;flex-shrink:0}
     nav button{display:block;width:100%;text-align:left;background:none;color:#e5e7eb;margin:3px 0;font-weight:500}
     nav button.sel{background:#b5121b;color:white}
     button{border:0;border-radius:8px;padding:10px 13px;background:#b5121b;color:white;font-weight:650;cursor:pointer}
     button.gray{background:#e5e7eb;color:#111827}
     button.ok{background:#059669}
     button.warn{background:#d97706}
-    main{padding:22px;max-width:1400px;width:100%;margin:auto}
+    main{padding:22px;max-width:1420px;width:100%;margin:auto}
     .page{display:none}.page.on{display:block}
     .box,.metric{background:white;border:1px solid #e5e7eb;border-radius:12px;padding:15px;margin:10px 0}
     .metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
@@ -39,7 +39,8 @@
     .changeBox.bad{background:#fef2f2;border-color:#fecaca;color:#991b1b}
     .hide{display:none!important}
     .badge{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700}
-    .b-paid{background:#dcfce7;color:#166534}.b-pend{background:#fef3c7;color:#92400e}
+    .b-paid{background:#dcfce7;color:#166534}.b-pend{background:#fef3c7;color:#92400e}.b-void{background:#fee2e2;color:#991b1b}
+    tr.voided{opacity:.55;text-decoration:line-through}
     table{width:100%;border-collapse:collapse;font-size:13px}
     td,th{padding:8px;border-bottom:1px solid #e5e7eb;text-align:left;vertical-align:middle}
     th{background:#f9fafb;color:#4b5563;font-size:11px;text-transform:uppercase}
@@ -93,20 +94,20 @@
           <div class="metric"><small>Compras / Saídas hoje</small><strong id="buyTotal">0 MT</strong></div>
           <div class="metric"><small>Stock bebidas (un.)</small><strong id="stockDrinksTotal">0</strong></div>
           <div class="metric"><small>Em aberto (Fiado)</small><strong id="ptotal">0 MT</strong></div>
-          <div class="metric owner"><small>Lucro líquido (Caixa)</small><strong id="ltotal">0 MT</strong></div>
+          <div class="metric owner"><small>Saldo caixa do dia</small><strong id="cashBal">0 MT</strong></div>
         </div>
         <div class="grid">
           <div class="box" style="overflow-x:auto">
             <h3 style="margin-top:0">Stock existente — Bebidas</h3>
             <table>
-              <thead><tr><th>Bebida</th><th>Embalagem</th><th>Stock</th><th>Mín.</th></tr></thead>
+              <thead><tr><th>Bebida</th><th>Embalagem</th><th>Stock</th><th>CMP</th></tr></thead>
               <tbody id="homeDrinkStock"></tbody>
             </table>
           </div>
           <div class="box" style="overflow-x:auto">
             <h3 style="margin-top:0">Stock existente — Insumos (Ovos usados hoje: <span id="eggtotal">0</span>)</h3>
             <table>
-              <thead><tr><th>Insumo</th><th>Stock</th><th>Un.</th><th>Mín.</th></tr></thead>
+              <thead><tr><th>Insumo</th><th>Stock</th><th>Un.</th><th>CMP</th></tr></thead>
               <tbody id="homeSupplyStock"></tbody>
             </table>
           </div>
@@ -179,7 +180,7 @@
         <h1>Histórico de vendas</h1>
         <div class="box" style="overflow-x:auto">
           <table>
-            <thead><tr><th>N.º</th><th>Data</th><th>Operador</th><th>Estado</th><th>Pagamento</th><th>Cliente</th><th>Total</th><th>Troco</th><th></th></tr></thead>
+            <thead><tr><th>N.º</th><th>Data</th><th>Operador</th><th>Estado</th><th>Pagamento</th><th>Cliente</th><th>Total</th><th>CMV</th><th>Ações</th></tr></thead>
             <tbody id="sales"></tbody>
           </table>
         </div>
@@ -200,7 +201,7 @@
             </label>
             <label class="field">Quantidade *<input id="sq" type="number" min="1"></label>
             <label class="field">Valor da compra / saída (MT)<input id="scost" type="number" placeholder="0"></label>
-            <label class="field">Pago por
+            <label class="field">Origem do recurso
               <select id="ssource"><option value="cash">Caixa</option><option value="owner">Proprietário</option></select>
             </label>
             <label class="field">Observação<input id="sn"></label>
@@ -237,7 +238,7 @@
             </label>
             <label class="field">Quantidade *<input id="supQty" type="number" step="0.5" min="0.5"></label>
             <label class="field">Valor da compra / saída (MT)<input id="supCost" type="number" placeholder="0"></label>
-            <label class="field">Pago por
+            <label class="field">Origem do recurso
               <select id="supSource"><option value="cash">Caixa</option><option value="owner">Proprietário</option></select>
             </label>
             <button onclick="moveSupply()">Registar insumo</button>
@@ -246,9 +247,14 @@
         </div>
 
         <div class="box" style="overflow-x:auto">
-          <h3 style="margin-top:0">3. Últimos movimentos e saídas</h3>
+          <h3 style="margin-top:0">3. Diário de Movimentos & Estornos</h3>
           <table>
-            <thead><tr><th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th><th>Valor saída</th><th>Responsável</th><th>Obs.</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th>
+                <th>Valor saída</th><th>Origem</th><th>Estado</th><th>Responsável</th><th>Obs.</th><th>Ações</th>
+              </tr>
+            </thead>
             <tbody id="moveRows"></tbody>
           </table>
         </div>
@@ -278,14 +284,14 @@
         </div>
         <div class="box" style="overflow-x:auto">
           <table>
-            <thead><tr><th>Foto</th><th>Produto</th><th>Categoria</th><th>Embalagem</th><th>Preço (MT)</th><th>Stock?</th><th>Stock</th><th>Mín.</th><th>Ação</th></tr></thead>
+            <thead><tr><th>Foto</th><th>Produto</th><th>Categoria</th><th>Embalagem</th><th>Preço (MT)</th><th>CMP</th><th>Stock?</th><th>Stock</th><th>Mín.</th><th>Ação</th></tr></thead>
             <tbody id="prows"></tbody>
           </table>
         </div>
       </section>
 
       <section id="reports" class="page">
-        <h1>Relatórios</h1>
+        <h1>Relatórios Contabilísticos & Operacionais</h1>
         <div class="row">
           <label class="field">Período
             <select id="repDays" onchange="loadReport()">
@@ -299,7 +305,7 @@
         </div>
         <div class="metrics" id="repMetrics"></div>
         <div class="box" style="overflow-x:auto">
-          <h3 style="margin-top:0">Rateio proporcional por categoria</h3>
+          <h3 style="margin-top:0">Rateio proporcional de consumíveis por categoria</h3>
           <table>
             <thead><tr><th>Categoria</th><th>Unidades</th><th>Receita</th><th>Peso</th><th>Rateio consumíveis</th><th>Margem estimada</th></tr></thead>
             <tbody id="repCatRows"></tbody>
@@ -348,7 +354,7 @@
       </section>
 
       <section id="expenses" class="page owner">
-        <h1>Despesas</h1>
+        <h1>Despesas Operacionais</h1>
         <div class="box row">
           <label class="field">Descrição<input id="edesc"></label>
           <label class="field">Valor MT<input id="eamount" type="number"></label>
@@ -356,7 +362,9 @@
           <button onclick="expense()">Guardar</button>
         </div>
         <p id="emsg" class="muted"></p>
-        <div class="box" style="overflow-x:auto"><table><thead><tr><th>Data</th><th>Descrição</th><th>Origem</th><th>Valor</th></tr></thead><tbody id="erows"></tbody></table></div>
+        <div class="box" style="overflow-x:auto">
+          <table><thead><tr><th>Data</th><th>Descrição</th><th>Origem</th><th>Valor</th><th>Estado</th><th>Ação</th></tr></thead><tbody id="erows"></tbody></table>
+        </div>
       </section>
 
       <section id="users" class="page owner">
@@ -451,8 +459,8 @@
     }
     function renderHomeStock() {
       const drinks = products.filter(p => isDrinkCat(p.category) || p.track);
-      $('homeDrinkStock').innerHTML = drinks.map(p => `<tr><td>${p.name}</td><td>${p.packaging || '-'}</td><td><b>${p.stock}</b></td><td>${p.minstock}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem bebidas.</td></tr>';
-      $('homeSupplyStock').innerHTML = supplies.map(s => `<tr><td>${s.name}</td><td><b>${s.stock}</b></td><td>${s.unit}</td><td>${s.minstock}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem insumos.</td></tr>';
+      $('homeDrinkStock').innerHTML = drinks.map(p => `<tr><td>${p.name}</td><td>${p.packaging || '-'}</td><td><b>${p.stock}</b></td><td>${fmt(p.avg_cost || p.cost || 0)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem bebidas.</td></tr>';
+      $('homeSupplyStock').innerHTML = supplies.map(s => `<tr><td>${s.name}</td><td><b>${s.stock}</b></td><td>${s.unit}</td><td>${fmt(s.avg_cost || 0)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem insumos.</td></tr>';
     }
     function renderMenu() {
       const q = $('search').value.toLowerCase();
@@ -496,6 +504,11 @@
       const amount_paid = payment === 'cash' ? (Number(prompt('Valor entregue (MT):', '')) || 0) : 0;
       try { const res = await api('/api/sales/' + id + '/settle', { method: 'POST', body: JSON.stringify({ payment, amount_paid }) }); if (res.change_amount > 0) alert('Troco: ' + fmt(res.change_amount)); await load(); } catch (e) { alert(e.message); }
     }
+    async function voidSale(id) {
+      const reason = prompt('Motivo do estorno da venda:', 'Erro de lançamento');
+      if (reason === null) return;
+      try { await api('/api/sales/' + id + '/void', { method: 'POST', body: JSON.stringify({ reason }) }); await load(); } catch (e) { alert(e.message); }
+    }
     function openReceipt(s) {
       $('receiptBox').innerHTML = `<div style="text-align:center"><b>SABORES DA 2F</b><br>Pedido #${s.id}</div><hr>` +
         (s.itemsDetailed || []).map(i => `<div style="display:flex;justify-content:space-between"><span>${i.qty}x ${i.name}</span><span>${fmt(i.total)}</span></div>`).join('') +
@@ -510,13 +523,21 @@
       $('stockDrinksTotal').textContent = d.stock_drinks_total;
       $('ptotal').textContent = fmt(d.pending_total);
       $('eggtotal').textContent = d.eggs_used_today || 0;
-      if (me.role === 'owner') $('ltotal').textContent = fmt(d.profit);
+      if (me.role === 'owner') $('cashBal').textContent = fmt(d.cash_balance_day);
       $('alerts').innerHTML = (d.low || []).map(x => `${x.name}: ${x.stock}${x.unit ? ' ' + x.unit : ''} (mín. ${x.minstock})`).join('<br>') || 'Sem alertas de stock.';
     }
     async function history() {
       const a = await api('/api/sales');
+      const isOwner = me.role === 'owner';
       $('pendingRows').innerHTML = a.filter(x => x.status === 'pending').map(x => `<tr><td>#${x.id}</td><td>${x.created}</td><td>${x.customer_name || '-'}</td><td>${x.customer_phone || '-'}</td><td>${x.note || '-'}</td><td>${fmt(x.total)}</td><td><button class="ok" onclick="settleSale(${x.id})">Receber</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Sem pedidos em aberto.</td></tr>';
-      $('sales').innerHTML = a.map(x => `<tr><td>#${x.id}</td><td>${x.created}</td><td>${x.operator}</td><td><span class="badge ${x.status === 'pending' ? 'b-pend' : 'b-paid'}">${x.status === 'pending' ? 'Fiado' : 'Pago'}</span></td><td>${x.payment}</td><td>${x.customer_name || '-'}</td><td>${fmt(x.total)}</td><td>${x.change_amount ? fmt(x.change_amount) : '-'}</td><td>${x.status === 'pending' ? `<button class="warn" onclick="settleSale(${x.id})">Dar baixa</button>` : ''}</td></tr>`).join('');
+      $('sales').innerHTML = a.map(x => {
+        const badge = x.status === 'voided' ? '<span class="badge b-void">Estornada</span>' : (x.status === 'pending' ? '<span class="badge b-pend">Fiado</span>' : '<span class="badge b-paid">Pago</span>');
+        const acts = [
+          x.status === 'pending' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="settleSale(${x.id})">Dar baixa</button>` : '',
+          isOwner && x.status !== 'voided' ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="voidSale(${x.id})">Estornar</button>` : ''
+        ].filter(Boolean).join(' ');
+        return `<tr class="${x.status === 'voided' ? 'voided' : ''}"><td>#${x.id}</td><td>${x.created}</td><td>${x.operator}</td><td>${badge}</td><td>${x.payment}</td><td>${x.customer_name || '-'}</td><td>${fmt(x.total)}</td><td>${fmt(x.cogs_amount)}</td><td>${acts || '-'}</td></tr>`;
+      }).join('');
     }
     async function moveStock() {
       try {
@@ -529,7 +550,7 @@
         };
         const r = await api('/api/stock', { method: 'POST', body: JSON.stringify(body) });
         $('smsg').classList.remove('hide');
-        $('smsg').innerHTML = `<span>Compra/saída: <b>${r.name}</b></span><span>Saída: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
+        $('smsg').innerHTML = `<span>Compra/saída: <b>${r.name}</b></span><span>Saída: ${fmt(r.cost_total)} · Stock: ${r.new_stock} · CMP: ${fmt(r.avg_cost)}</span>`;
         $('sq').value = ''; $('scost').value = ''; $('sn').value = ''; $('ndName').value = ''; $('ndPrice').value = '';
         await load();
       } catch (e) { $('smsg').classList.remove('hide'); $('smsg').textContent = e.message; }
@@ -545,14 +566,49 @@
         };
         const r = await api('/api/supplies/move', { method: 'POST', body: JSON.stringify(body) });
         $('supMsg').classList.remove('hide');
-        $('supMsg').innerHTML = `<span>Insumo: <b>${r.name}</b></span><span>Saída: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
+        $('supMsg').innerHTML = `<span>Insumo: <b>${r.name}</b></span><span>Saída: ${fmt(r.cost_total)} · Stock: ${r.new_stock} · CMP: ${fmt(r.avg_cost)}</span>`;
         $('supQty').value = ''; $('supCost').value = ''; $('newSupInline').value = '';
         await load();
       } catch (e) { $('supMsg').classList.remove('hide'); $('supMsg').textContent = e.message; }
     }
     async function loadMoves() {
       const a = await api('/api/moves');
-      $('moveRows').innerHTML = a.map(m => `<tr><td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.packaging || '-'}</td><td>${m.kind}</td><td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${m.user_name || '-'}</td><td>${m.note || '-'}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Sem movimentos.</td></tr>';
+      const isOwner = me.role === 'owner';
+      $('moveRows').innerHTML = a.map(m => {
+        const isVoid = m.status === 'voided';
+        const canEdit = isOwner && !isVoid && !['venda', 'consumo_receita'].includes(m.kind) && !m.kind.startsWith('estorno_');
+        const actions = canEdit
+          ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMove(${m.id},${Math.abs(m.qty)},${m.unit_cost || 0},'${m.source || 'cash'}',${JSON.stringify(m.note || '')})">Editar</button>
+             <button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>`
+          : '-';
+        return `<tr class="${isVoid ? 'voided' : ''}">
+          <td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.packaging || '-'}</td><td>${m.kind}</td>
+          <td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${m.source === 'owner' ? 'Proprietário' : 'Caixa'}</td>
+          <td>${isVoid ? '<span class="badge b-void">Anulado</span>' : '<span class="badge b-paid">Ativo</span>'}</td>
+          <td>${m.user_name || '-'}</td><td>${m.note || '-'}</td><td>${actions}</td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="11" class="muted">Sem movimentos.</td></tr>';
+    }
+    async function editMove(id, qtyAtual, costAtual, sourceAtual, noteAtual) {
+      const qty = Number(prompt('Nova quantidade:', qtyAtual));
+      if (!qty || qty <= 0) return;
+      const costInput = prompt('Novo valor da compra/saída (MT):', costAtual);
+      if (costInput === null) return;
+      const source = prompt('Origem (cash ou owner):', sourceAtual) || sourceAtual;
+      const note = prompt('Observação:', noteAtual);
+      if (note === null) return;
+      try {
+        await api('/api/moves/' + id, { method: 'PATCH', body: JSON.stringify({ qty, unit_cost: Number(costInput) || 0, source, note }) });
+        await load();
+      } catch (e) { alert(e.message); }
+    }
+    async function voidMove(id) {
+      const reason = prompt('Motivo da anulação (ex: erro de digitação):', 'Erro de lançamento');
+      if (reason === null) return;
+      try {
+        await api('/api/moves/' + id + '/void', { method: 'POST', body: JSON.stringify({ reason }) });
+        await load();
+      } catch (e) { alert(e.message); }
     }
     function renderProducts() {
       const isOwner = me.role === 'owner';
@@ -561,6 +617,7 @@
         <td>${isOwner ? `<input id="nm${p.id}" value="${p.name}" style="min-width:150px">` : p.name}</td>
         <td>${p.category}</td><td>${isOwner ? `<input id="pk${p.id}" value="${p.packaging || ''}" style="width:120px">` : (p.packaging || '-')}</td>
         <td><input id="pr${p.id}" type="number" value="${p.price}" style="width:75px" ${isOwner ? '' : 'disabled'}></td>
+        <td>${fmt(p.avg_cost || p.cost || 0)}</td>
         <td><input id="tr${p.id}" type="checkbox" ${p.track ? 'checked' : ''} ${isOwner ? '' : 'disabled'}></td>
         <td>${p.track ? `<input id="st${p.id}" type="number" value="${p.stock}" style="width:65px" ${isOwner ? '' : 'disabled'}>` : '<span class="muted">N/A</span>'}</td>
         <td>${p.track ? `<input id="ms${p.id}" type="number" value="${p.minstock}" style="width:65px" ${isOwner ? '' : 'disabled'}>` : '-'}</td>
@@ -606,7 +663,7 @@
       lastReport = r;
       $('repMetrics').innerHTML = `
         <div class="metric"><small>Receita</small><strong>${fmt(r.revenue)}</strong></div>
-        <div class="metric"><small>Compras / Saídas</small><strong>${fmt(r.purchases_total)}</strong></div>
+        <div class="metric"><small>Compras (Caixa / Sócios)</small><strong>${fmt(r.purchases_cash)} / ${fmt(r.purchases_owner)}</strong></div>
         <div class="metric"><small>CMV Receitas</small><strong>${fmt(r.recipe_cogs)}</strong></div>
         <div class="metric"><small>Despesas</small><strong>${fmt(r.expenses_total)}</strong></div>
         <div class="metric"><small>Resultado estimado</small><strong>${fmt(r.estimated_net_profit)}</strong></div>
@@ -619,8 +676,16 @@
       const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `relatorio-sabores2f-${$('repDays').value}d.csv`; a.click();
     }
-    async function expense() { await api('/api/expenses', { method: 'POST', body: JSON.stringify({ description: $('edesc').value, amount: +$('eamount').value, source: $('esource').value }) }); $('emsg').textContent = 'Despesa registada'; await load(); }
-    async function expenses() { const a = await api('/api/expenses'); $('erows').innerHTML = a.map(x => `<tr><td>${x.created}</td><td>${x.description}</td><td>${x.source === 'cash' ? 'Caixa' : 'Proprietário'}</td><td>${fmt(x.amount)}</td></tr>`).join(''); }
+    async function expense() { await api('/api/expenses', { method: 'POST', body: JSON.stringify({ description: $('edesc').value, amount: +$('eamount').value, source: $('esource').value }) }); $('emsg').textContent = 'Despesa registada'; $('edesc').value = ''; $('eamount').value = ''; await load(); }
+    async function expenses() {
+      const a = await api('/api/expenses');
+      $('erows').innerHTML = a.map(x => `<tr class="${x.status === 'voided' ? 'voided' : ''}"><td>${x.created}</td><td>${x.description}</td><td>${x.source === 'cash' ? 'Caixa' : 'Proprietário'}</td><td>${fmt(x.amount)}</td><td>${x.status === 'voided' ? 'Anulada' : 'Ativa'}</td><td>${x.status !== 'voided' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidExpense(${x.id})">Anular</button>` : '-'}</td></tr>`).join('');
+    }
+    async function voidExpense(id) {
+      if (!confirm('Anular esta despesa?')) return;
+      await api('/api/expenses/' + id + '/void', { method: 'POST' });
+      await load();
+    }
     async function addUser() { await api('/api/users', { method: 'POST', body: JSON.stringify({ name: $('un').value, username: $('uu').value, password: $('up').value }) }); $('umsg').textContent = 'Conta criada'; await users(); }
     async function users() { const a = await api('/api/users'); $('ulist').innerHTML = '<table><tr><th>Nome</th><th>Utilizador</th><th>Perfil</th><th>Estado</th></tr>' + a.map(x => `<tr><td>${x.name}</td><td>${x.username}</td><td>${x.role}</td><td>${x.active ? 'Activo' : 'Inactivo'}</td></tr>`).join('') + '</table>'; }
     async function downloadBackup() { const r = await fetch('/api/backup'); const blob = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `sabores2f-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); $('bkMsg').textContent = 'Backup descarregado.'; }
