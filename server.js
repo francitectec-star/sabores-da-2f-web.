@@ -143,6 +143,8 @@ CREATE TABLE IF NOT EXISTS expenses(
   voided_at TEXT,
   created TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT NOT NULL,expired INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_sessions_expired ON sessions(expired);
 CREATE TABLE IF NOT EXISTS moves(
   id INTEGER PRIMARY KEY,
   product_id INTEGER,
@@ -305,14 +307,45 @@ if (!db.prepare("SELECT COUNT(*) n FROM users").get().n) {
 }
 
 app.set("trust proxy", 1);
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: "10mb" }));
+if (process.env.NODE_ENV === "production" && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
+  throw new Error("Defina SESSION_SECRET com pelo menos 32 caracteres em produção.");
+}
+const sessionSecret = process.env.SESSION_SECRET || "development-only-secret-change-before-deploy";
+app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
+app.use(express.json({ limit: "2mb" }));
+class SQLiteSessionStore extends session.Store {
+  get(sid, cb) {
+    try {
+      const row = db.prepare("SELECT sess,expired FROM sessions WHERE sid=?").get(sid);
+      if (!row || row.expired <= Date.now()) {
+        if (row) db.prepare("DELETE FROM sessions WHERE sid=?").run(sid);
+        return cb(null, null);
+      }
+      cb(null, JSON.parse(row.sess));
+    } catch (e) { cb(e); }
+  }
+  set(sid, sess, cb = () => {}) {
+    try {
+      const expiry = sess.cookie && sess.cookie.expires ? new Date(sess.cookie.expires).getTime() : Date.now()+28800000;
+      db.prepare("INSERT INTO sessions(sid,sess,expired) VALUES(?,?,?) ON CONFLICT(sid) DO UPDATE SET sess=excluded.sess,expired=excluded.expired")
+        .run(sid, JSON.stringify(sess), expiry);
+      cb(null);
+    } catch (e) { cb(e); }
+  }
+  destroy(sid, cb = () => {}) {
+    try { db.prepare("DELETE FROM sessions WHERE sid=?").run(sid); cb(null); } catch (e) { cb(e); }
+  }
+  touch(sid, sess, cb = () => {}) { this.set(sid, sess, cb); }
+}
 app.use(session({
-  secret: process.env.SESSION_SECRET || "change-me-in-env",
-  resave: false,
-  saveUninitialized: false,
+  store: new SQLiteSessionStore(), secret: sessionSecret, resave: false, saveUninitialized: false,
+  name: "sabores2f.sid",
   cookie: { httpOnly: true, sameSite: "lax", secure: "auto", maxAge: 28800000 }
 }));
+const sessionCleanup = setInterval(() => {
+  try { db.prepare("DELETE FROM sessions WHERE expired<=?").run(Date.now()); } catch (_) {}
+}, 3600000);
+sessionCleanup.unref();
 app.use(express.static(path.join(__dirname, "public")));
 
 const auth = (req, res, next) => req.session.u ? next() : res.status(401).json({ error: "Inicie sessão." });
