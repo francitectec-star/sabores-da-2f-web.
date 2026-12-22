@@ -853,8 +853,9 @@ app.patch("/api/funders/entries/:id", auth, owner, (req, res) => {
       if (!entry) throw new Error("Só é possível editar empréstimos registados directamente nesta área.");
       const payments = db.prepare("SELECT COUNT(*) n FROM debt_entries WHERE funder_id=? AND entry_type='payment'").get(entry.funder_id).n;
       if (payments > 0) throw new Error("Este financiador já tem pagamentos registados. Para proteger o histórico, não é possível editar este empréstimo.");
+      const interestRows = db.prepare("SELECT * FROM debt_entries WHERE funder_id=? AND entry_type='interest' AND ref_table='loan' AND ref_id=?").all(entry.funder_id, entry.ref_id);
+      const oldInterest = interestRows.reduce((sum, row) => sum + (Number(row.interest_delta) || 0), 0);
       const oldPrincipal = Number(entry.principal_delta) || 0;
-      const oldInterest = Number(entry.interest_delta) || 0;
       const newInterest = amount * rate / 100;
       const f = db.prepare("SELECT * FROM funders WHERE id=?").get(entry.funder_id);
       if (!f || Number(f.principal_balance) - oldPrincipal + amount < -0.001 || Number(f.interest_balance) - oldInterest + newInterest < -0.001) {
@@ -862,8 +863,21 @@ app.patch("/api/funders/entries/:id", auth, owner, (req, res) => {
       }
       db.prepare("UPDATE funders SET principal_balance=principal_balance+?, interest_balance=interest_balance+? WHERE id=?")
         .run(amount - oldPrincipal, newInterest - oldInterest, entry.funder_id);
-      db.prepare("UPDATE debt_entries SET principal_delta=?, interest_delta=?, rate_percent=?, due_date=?, note=?, created=?, user_name=? WHERE id=?")
-        .run(amount, newInterest, rate, due_date, note, created, req.session.u.name, id);
+      db.prepare("UPDATE debt_entries SET principal_delta=?, interest_delta=0, rate_percent=?, due_date=?, note=?, created=?, user_name=? WHERE id=?")
+        .run(amount, rate, due_date, note, created, req.session.u.name, id);
+      if (newInterest > 0) {
+        const interestNote = `Juro (${rate}%) · ${note}`;
+        if (interestRows.length) {
+          db.prepare("UPDATE debt_entries SET interest_delta=?, rate_percent=?, due_date=?, note=?, created=?, user_name=? WHERE id=?")
+            .run(newInterest, rate, due_date, interestNote, created, req.session.u.name, interestRows[0].id);
+          if (interestRows.length > 1) db.prepare("DELETE FROM debt_entries WHERE id IN (" + interestRows.slice(1).map(() => "?").join(",") + ")").run(...interestRows.slice(1).map(row => row.id));
+        } else {
+          db.prepare("INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,rate_percent,due_date,ref_table,ref_id,note,user_name,created) VALUES(?,'interest',0,?,?,?,'loan',?,?,?,?)")
+            .run(entry.funder_id, newInterest, rate, due_date, entry.ref_id, interestNote, req.session.u.name, created);
+        }
+      } else if (interestRows.length) {
+        db.prepare("DELETE FROM debt_entries WHERE id IN (" + interestRows.map(() => "?").join(",") + ")").run(...interestRows.map(row => row.id));
+      }
     })();
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
@@ -878,20 +892,20 @@ app.delete("/api/funders/entries/:id", auth, owner, (req, res) => {
       if (!entry) throw new Error("Só é possível apagar empréstimos registados directamente nesta área.");
       const payments = db.prepare("SELECT COUNT(*) n FROM debt_entries WHERE funder_id=? AND entry_type='payment'").get(entry.funder_id).n;
       if (payments > 0) throw new Error("Este financiador já tem pagamentos registados. Não é possível apagar o empréstimo sem comprometer o histórico.");
+      const interestRows = db.prepare("SELECT * FROM debt_entries WHERE funder_id=? AND entry_type='interest' AND ref_table='loan' AND ref_id=?").all(entry.funder_id, entry.ref_id);
       const principal = Number(entry.principal_delta) || 0;
-      const interest = Number(entry.interest_delta) || 0;
+      const interest = interestRows.reduce((sum, row) => sum + (Number(row.interest_delta) || 0), 0);
       const f = db.prepare("SELECT * FROM funders WHERE id=?").get(entry.funder_id);
       if (!f || Number(f.principal_balance) + 0.001 < principal || Number(f.interest_balance) + 0.001 < interest) {
         throw new Error("O saldo actual não permite apagar este registo com segurança.");
       }
       db.prepare("UPDATE funders SET principal_balance=principal_balance-?, interest_balance=interest_balance-? WHERE id=?")
         .run(principal, interest, entry.funder_id);
-      db.prepare("DELETE FROM debt_entries WHERE id=?").run(id);
+      db.prepare("DELETE FROM debt_entries WHERE funder_id=? AND ref_table='loan' AND ref_id=?").run(entry.funder_id, entry.ref_id);
     })();
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
-
 app.post("/api/funders/entries/:id/rate", auth, owner, (req, res) => {
   const id = Number(req.params.id);
   const newRate = Math.max(0, Number(req.body.rate_percent));
