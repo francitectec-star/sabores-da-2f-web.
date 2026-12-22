@@ -977,7 +977,9 @@ app.post("/api/sales", auth, (req, res) => {
   const change_amount = status === "paid" && pay === "cash" ? Math.max(0, amount_paid - total) : 0;
   const recipeStmt = db.prepare("SELECT r.supply_id,r.qty_per_unit,s.name supply_name,s.avg_cost FROM product_recipes r JOIN supplies s ON s.id=r.supply_id WHERE r.product_id=? AND r.optional=0");
 
-  const result = db.transaction(() => {
+  let result;
+  try {
+    const result = db.transaction(() => {
     const paidAt = status === "paid" ? createdAt : null;
     const z = db.prepare("INSERT INTO sales(total,cogs_amount,payment,amount_paid,change_amount,status,customer_name,customer_phone,note,paid_at,user_id,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(total, 0, pay, amount_paid, change_amount, status, customer_name || null, customer_phone || null, note || null, paidAt, req.session.u.id, createdAt);
@@ -1004,7 +1006,10 @@ app.post("/api/sales", auth, (req, res) => {
     }
     db.prepare("UPDATE sales SET cogs_amount=? WHERE id=?").run(cogsSum, z.lastInsertRowid);
     return { id: z.lastInsertRowid, cogs_amount: cogsSum };
-  })();
+    })();
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
 
   res.json({ id: result.id, total, cogs_amount: result.cogs_amount, amount_paid, change_amount, status });
 });
