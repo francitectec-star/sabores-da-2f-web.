@@ -836,6 +836,62 @@ app.patch("/api/funders/:id", auth, owner, (req, res) => {
   res.json({ ok: true });
 });
 
+app.patch("/api/funders/entries/:id", auth, owner, (req, res) => {
+  const id = Number(req.params.id);
+  const amount = Number(req.body.amount);
+  const rate = Number(req.body.rate_percent);
+  const due_date = String(req.body.due_date || "").trim();
+  const note = String(req.body.note || "").trim();
+  const created = normalizeDateInput(req.body.date);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(rate) || rate < 0) {
+    return res.status(400).json({ error: "Indique um valor e uma taxa válidos." });
+  }
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(due_date)) return res.status(400).json({ error: "Indique uma data de pagamento válida." });
+  try {
+    db.transaction(() => {
+      const entry = db.prepare("SELECT * FROM debt_entries WHERE id=? AND entry_type='funding' AND ref_table='loan'").get(id);
+      if (!entry) throw new Error("Só é possível editar empréstimos registados directamente nesta área.");
+      const payments = db.prepare("SELECT COUNT(*) n FROM debt_entries WHERE funder_id=? AND entry_type='payment'").get(entry.funder_id).n;
+      if (payments > 0) throw new Error("Este financiador já tem pagamentos registados. Para proteger o histórico, não é possível editar este empréstimo.");
+      const oldPrincipal = Number(entry.principal_delta) || 0;
+      const oldInterest = Number(entry.interest_delta) || 0;
+      const newInterest = amount * rate / 100;
+      const f = db.prepare("SELECT * FROM funders WHERE id=?").get(entry.funder_id);
+      if (!f || Number(f.principal_balance) - oldPrincipal + amount < -0.001 || Number(f.interest_balance) - oldInterest + newInterest < -0.001) {
+        throw new Error("O saldo do financiador não permite esta alteração.");
+      }
+      db.prepare("UPDATE funders SET principal_balance=principal_balance+?, interest_balance=interest_balance+? WHERE id=?")
+        .run(amount - oldPrincipal, newInterest - oldInterest, entry.funder_id);
+      db.prepare("UPDATE debt_entries SET principal_delta=?, interest_delta=?, rate_percent=?, due_date=?, note=?, created=?, user_name=? WHERE id=?")
+        .run(amount, newInterest, rate, due_date, note, created, req.session.u.name, id);
+    })();
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.delete("/api/funders/entries/:id", auth, owner, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Registo inválido." });
+  try {
+    db.transaction(() => {
+      const entry = db.prepare("SELECT * FROM debt_entries WHERE id=? AND entry_type='funding' AND ref_table='loan'").get(id);
+      if (!entry) throw new Error("Só é possível apagar empréstimos registados directamente nesta área.");
+      const payments = db.prepare("SELECT COUNT(*) n FROM debt_entries WHERE funder_id=? AND entry_type='payment'").get(entry.funder_id).n;
+      if (payments > 0) throw new Error("Este financiador já tem pagamentos registados. Não é possível apagar o empréstimo sem comprometer o histórico.");
+      const principal = Number(entry.principal_delta) || 0;
+      const interest = Number(entry.interest_delta) || 0;
+      const f = db.prepare("SELECT * FROM funders WHERE id=?").get(entry.funder_id);
+      if (!f || Number(f.principal_balance) + 0.001 < principal || Number(f.interest_balance) + 0.001 < interest) {
+        throw new Error("O saldo actual não permite apagar este registo com segurança.");
+      }
+      db.prepare("UPDATE funders SET principal_balance=principal_balance-?, interest_balance=interest_balance-? WHERE id=?")
+        .run(principal, interest, entry.funder_id);
+      db.prepare("DELETE FROM debt_entries WHERE id=?").run(id);
+    })();
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
 app.post("/api/funders/entries/:id/rate", auth, owner, (req, res) => {
   const id = Number(req.params.id);
   const newRate = Math.max(0, Number(req.body.rate_percent));
