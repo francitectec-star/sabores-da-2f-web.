@@ -139,6 +139,7 @@
             <h3 style="margin-top:0">Venda actual</h3>
             <div id="cart"></div>
             <div class="total" id="total">0 MT</div>
+            <label class="field">Data do registo<input id="sdate" type="date"></label>
             <label class="field">Tipo de pedido
               <select id="mode" onchange="toggleCredit()"><option value="paid">Pago na hora</option><option value="credit">Pagar depois (Fiado)</option></select>
             </label>
@@ -189,6 +190,7 @@
           <div class="row">
             <label class="field">Bebida existente<select id="sp"></select></label>
             <label class="field">Tipo<select id="sk"><option value="compra">Entrada / Compra</option><option value="perda">Perda / Quebra</option><option value="acerto">Acerto positivo</option></select></label>
+            <label class="field">Data da compra<input id="sdateMove" type="date"></label>
             <label class="field">Quantidade *<input id="sq" type="number" min="1"></label>
             <label class="field">Valor da compra (MT)<input id="scost" type="number" placeholder="0"></label>
             <label class="field">Origem<select id="ssource" onchange="toggleFunder('s')"><option value="cash">Caixa</option><option value="funder">Fora do caixa (Financiador)</option></select></label>
@@ -216,6 +218,7 @@
             <label class="field">Ou novo insumo<input id="newSupInline" placeholder="Ex: Tomate"></label>
             <label class="field">Unidade<input id="newSupUnitInline" value="un" style="min-width:70px"></label>
             <label class="field">Tipo<select id="supKind"><option value="compra">Entrada / Compra</option><option value="uso">Saída (Uso cozinha)</option><option value="perda">Perda / Estrago</option></select></label>
+            <label class="field">Data da compra<input id="supDateMove" type="date"></label>
             <label class="field">Quantidade *<input id="supQty" type="number" step="0.5" min="0.5"></label>
             <label class="field">Valor da compra (MT)<input id="supCost" type="number" placeholder="0"></label>
             <label class="field">Origem<select id="supSource" onchange="toggleFunder('sup')"><option value="cash">Caixa</option><option value="funder">Fora do caixa (Financiador)</option></select></label>
@@ -278,6 +281,7 @@
               <label class="field">Financiador<select id="loanFunder"></select></label>
               <label class="field">Valor (MT)<input id="loanAmount" type="number" min="1"></label>
               <label class="field">Juro (%)<input id="loanRate" type="number" step="0.5" min="0" value="0"></label>
+              <label class="field">Data do empréstimo<input id="loanDate" type="date"></label>
               <label class="field">Data de pagamento *<input id="loanDue" type="date"></label>
               <label class="field">Motivo<input id="loanNote"></label>
               <button class="warn" onclick="registerLoan()">Lançar dívida</button>
@@ -401,6 +405,7 @@
         <div class="box row">
           <label class="field">Descrição<input id="edesc"></label>
           <label class="field">Valor MT<input id="eamount" type="number"></label>
+          <label class="field">Data<input id="edate" type="date"></label>
           <label class="field">Origem<select id="esource" onchange="toggleFunder('e')"><option value="cash">Caixa</option><option value="funder">Fora do caixa (Financiador)</option></select></label>
           <label class="field hide" id="efunderWrap">Financiador<select id="efunder"></select></label>
           <label class="field hide" id="erateWrap">Juro (%)<input id="erate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
@@ -509,7 +514,9 @@
       $('user').textContent = me.name + ' · ' + (me.role === 'owner' ? 'Proprietário' : 'Funcionário');
       document.querySelectorAll('.owner').forEach(x => x.classList.toggle('hide', me.role !== 'owner'));
       const today = new Date().toISOString().slice(0, 10);
-      for (const id of ['obDue', 'loanDue', 'sdue', 'supdue', 'edue']) { if ($(id) && !$(id).value) $(id).value = today; }
+      for (const id of ['sdate', 'sdateMove', 'supDateMove', 'edate', 'obDue', 'loanDate', 'loanDue', 'sdue', 'supdue', 'edue']) {
+        if ($(id) && !$(id).value) $(id).value = today;
+      }
       load();
     }
     document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -624,6 +631,7 @@
         const mode = $('mode').value, pay = mode === 'credit' ? 'credit' : $('pay').value;
         const payload = {
           items: Object.entries(cart).map(([id, qty]) => ({ id: +id, qty })),
+          date: $('sdate').value,
           mode, payment: pay, amount_paid: (pay === 'cash' ? Number($('received').value) || 0 : 0) || undefined,
           customer_name: $('cname').value.trim(), customer_phone: $('cphone').value.trim(), note: $('cnote').value.trim()
         };
@@ -646,6 +654,18 @@
           const amount_paid = payment === 'cash' ? (Number($('dlgSettleAmt').value) || 0) : 0;
           const res = await api('/api/sales/' + id + '/settle', { method: 'POST', body: JSON.stringify({ payment, amount_paid }) });
           if (res.change_amount > 0) alert('Troco: ' + fmt(res.change_amount));
+          await load();
+        }
+      });
+    }
+    async function editSaleDate(id, current) {
+      const val = (current || '').slice(0, 10);
+      openDialog({
+        title: `Alterar data da Venda #${id}`,
+        confirmText: 'Guardar data',
+        html: `<label class="field">Nova data<input id="dlgDate" type="date" value="${val}"></label>`,
+        onConfirm: async () => {
+          await api('/api/sales/' + id + '/date', { method: 'PATCH', body: JSON.stringify({ date: $('dlgDate').value }) });
           await load();
         }
       });
@@ -682,14 +702,18 @@
       $('pendingRows').innerHTML = a.filter(x => x.status === 'pending').map(x => `<tr><td>#${x.id}</td><td>${x.created}</td><td>${x.customer_name || '-'}</td><td>${x.customer_phone || '-'}</td><td>${x.note || '-'}</td><td>${fmt(x.total)}</td><td><button class="ok" onclick="settleSale(${x.id})">Receber</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Sem pedidos em aberto.</td></tr>';
       $('sales').innerHTML = a.map(x => {
         const badge = x.status === 'voided' ? '<span class="badge b-void">Estornada</span>' : (x.status === 'pending' ? '<span class="badge b-pend">Fiado</span>' : '<span class="badge b-paid">Pago</span>');
-        const acts = [x.status === 'pending' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="settleSale(${x.id})">Dar baixa</button>` : '', isOwner && x.status !== 'voided' ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="voidSale(${x.id})">Estornar</button>` : ''].filter(Boolean).join(' ');
+        const acts = [
+          x.status === 'pending' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="settleSale(${x.id})">Dar baixa</button>` : '',
+          isOwner ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editSaleDate(${x.id},${JSON.stringify(x.created || '')})">Data</button>` : '',
+          isOwner && x.status !== 'voided' ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="voidSale(${x.id})">Estornar</button>` : ''
+        ].filter(Boolean).join(' ');
         return `<tr class="${x.status === 'voided' ? 'voided' : ''}"><td>#${x.id}</td><td>${x.created}</td><td>${x.operator}</td><td>${badge}</td><td>${x.payment}</td><td>${x.customer_name || '-'}</td><td>${fmt(x.total)}</td><td>${fmt(x.cogs_amount)}</td><td>${acts || '-'}</td></tr>`;
       }).join('');
     }
     async function moveStock() {
       try {
         const src = $('ssource').value;
-        const body = { id: $('ndName').value.trim() ? '__new__' : +$('sp').value, kind: $('sk').value, qty: +$('sq').value, unit_cost: +$('scost').value || 0, source: src, funder_id: src === 'funder' ? +$('sfunder').value : null, interest_rate: src === 'funder' ? +$('srate').value || 0 : 0, due_date: src === 'funder' ? $('sdue').value : '', note: $('sn').value, new_name: $('ndName').value.trim(), new_category: $('ndCat').value, new_packaging: $('ndPack').value, new_price: +$('ndPrice').value || 0 };
+        const body = { id: $('ndName').value.trim() ? '__new__' : +$('sp').value, kind: $('sk').value, date: $('sdateMove').value, qty: +$('sq').value, unit_cost: +$('scost').value || 0, source: src, funder_id: src === 'funder' ? +$('sfunder').value : null, interest_rate: src === 'funder' ? +$('srate').value || 0 : 0, due_date: src === 'funder' ? $('sdue').value : '', note: $('sn').value, new_name: $('ndName').value.trim(), new_category: $('ndCat').value, new_packaging: $('ndPack').value, new_price: +$('ndPrice').value || 0 };
         const r = await api('/api/stock', { method: 'POST', body: JSON.stringify(body) });
         $('smsg').classList.remove('hide'); $('smsg').innerHTML = `<span>Compra/saída: <b>${r.name}</b></span><span>Valor: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
         $('sq').value = ''; $('scost').value = ''; $('sn').value = ''; $('ndName').value = ''; $('ndPrice').value = '';
@@ -699,7 +723,7 @@
     async function moveSupply() {
       try {
         const src = $('supSource').value, newName = $('newSupInline').value.trim();
-        const body = { id: newName ? '__new__' : +$('supSelect').value, new_name: newName, new_unit: $('newSupUnitInline').value.trim() || 'un', kind: $('supKind').value, qty: +$('supQty').value, unit_cost: +$('supCost').value || 0, source: src, funder_id: src === 'funder' ? +$('supfunder').value : null, interest_rate: src === 'funder' ? +$('suprate').value || 0 : 0, due_date: src === 'funder' ? $('supdue').value : '' };
+        const body = { id: newName ? '__new__' : +$('supSelect').value, new_name: newName, new_unit: $('newSupUnitInline').value.trim() || 'un', kind: $('supKind').value, date: $('supDateMove').value, qty: +$('supQty').value, unit_cost: +$('supCost').value || 0, source: src, funder_id: src === 'funder' ? +$('supfunder').value : null, interest_rate: src === 'funder' ? +$('suprate').value || 0 : 0, due_date: src === 'funder' ? $('supdue').value : '' };
         const r = await api('/api/supplies/move', { method: 'POST', body: JSON.stringify(body) });
         $('supMsg').classList.remove('hide'); $('supMsg').innerHTML = `<span>Insumo: <b>${r.name}</b></span><span>Valor: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
         $('supQty').value = ''; $('supCost').value = ''; $('newSupInline').value = '';
@@ -713,9 +737,25 @@
         const isVoid = m.status === 'voided';
         const canEdit = isOwner && !isVoid && !['venda', 'consumo_receita'].includes(m.kind) && !m.kind.startsWith('estorno_');
         const origin = m.source === 'funder' ? `Dívida (${m.funder_name || 'Financiador'})` : 'Caixa';
-        const actions = canEdit ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMove(${m.id},${Math.abs(m.qty)},${m.unit_cost || 0},${JSON.stringify(m.note || '')})">Editar</button> <button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>` : '-';
+        const actions = [
+          isOwner ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMoveDate(${m.id},${JSON.stringify(m.created || '')})">Data</button>` : '',
+          canEdit ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMove(${m.id},${Math.abs(m.qty)},${m.unit_cost || 0},${JSON.stringify(m.note || '')})">Editar</button>` : '',
+          canEdit ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>` : ''
+        ].filter(Boolean).join(' ') || '-';
         return `<tr class="${isVoid ? 'voided' : ''}"><td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.packaging || '-'}</td><td>${m.kind}</td><td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${origin}</td><td>${isVoid ? '<span class="badge b-void">Anulado</span>' : '<span class="badge b-paid">Ativo</span>'}</td><td>${m.user_name || '-'}</td><td>${m.note || '-'}</td><td>${actions}</td></tr>`;
       }).join('') || '<tr><td colspan="11" class="muted">Sem movimentos.</td></tr>';
+    }
+    async function editMoveDate(id, current) {
+      const val = (current || '').slice(0, 10);
+      openDialog({
+        title: `Alterar data do Movimento #${id}`,
+        confirmText: 'Guardar data',
+        html: `<label class="field">Nova data<input id="dlgDate" type="date" value="${val}"></label>`,
+        onConfirm: async () => {
+          await api('/api/moves/' + id + '/date', { method: 'PATCH', body: JSON.stringify({ date: $('dlgDate').value }) });
+          await load();
+        }
+      });
     }
     async function editMove(id, qtyAtual, costAtual, noteAtual) {
       openDialog({
@@ -820,7 +860,7 @@
       });
     }
     async function createFunder() { try { await api('/api/funders', { method: 'POST', body: JSON.stringify({ name: $('fnName').value, kind: $('fnKind').value, phone: $('fnPhone').value, default_rate: +$('fnRate').value || 0 }) }); clearFunderForm(); await loadDebts(); } catch (e) { alert(e.message); } }
-    async function registerLoan() { try { await api('/api/funders/loan', { method: 'POST', body: JSON.stringify({ funder_id: +$('loanFunder').value, amount: +$('loanAmount').value, rate_percent: +$('loanRate').value || 0, due_date: $('loanDue').value, note: $('loanNote').value }) }); clearLoanForm(); await load(); } catch (e) { alert(e.message); } }
+    async function registerLoan() { try { await api('/api/funders/loan', { method: 'POST', body: JSON.stringify({ funder_id: +$('loanFunder').value, amount: +$('loanAmount').value, rate_percent: +$('loanRate').value || 0, date: $('loanDate').value, due_date: $('loanDue').value, note: $('loanNote').value }) }); clearLoanForm(); await load(); } catch (e) { alert(e.message); } }
     async function payDebt() { try { await api('/api/funders/pay', { method: 'POST', body: JSON.stringify({ funder_id: +$('payFunder').value, amount: +$('payAmount').value, payment_method: $('payMethod').value, note: $('payNote').value }) }); clearPayDebtForm(); await load(); } catch (e) { alert(e.message); } }
     function renderProducts() {
       const isOwner = me.role === 'owner';
@@ -875,13 +915,31 @@
     async function expense() {
       try {
         const src = $('esource').value;
-        await api('/api/expenses', { method: 'POST', body: JSON.stringify({ description: $('edesc').value, amount: +$('eamount').value, source: src, funder_id: src === 'funder' ? +$('efunder').value : null, interest_rate: src === 'funder' ? +$('erate').value || 0 : 0, due_date: src === 'funder' ? $('edue').value : '' }) });
+        await api('/api/expenses', { method: 'POST', body: JSON.stringify({ description: $('edesc').value, amount: +$('eamount').value, date: $('edate').value, source: src, funder_id: src === 'funder' ? +$('efunder').value : null, interest_rate: src === 'funder' ? +$('erate').value || 0 : 0, due_date: src === 'funder' ? $('edue').value : '' }) });
         $('edesc').value = ''; $('eamount').value = ''; $('emsg').textContent = 'Despesa registada'; await load();
       } catch (e) { $('emsg').textContent = e.message; }
     }
     async function expenses() {
       const a = await api('/api/expenses');
-      $('erows').innerHTML = a.map(x => `<tr class="${x.status === 'voided' ? 'voided' : ''}"><td>${x.created}</td><td>${x.description}</td><td>${x.source === 'funder' ? `Dívida (${x.funder_name || 'Financiador'})` : 'Caixa'}</td><td>${fmt(x.amount)}</td><td>${x.status === 'voided' ? 'Anulada' : 'Ativa'}</td><td>${x.status !== 'voided' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidExpense(${x.id})">Anular</button>` : '-'}</td></tr>`).join('');
+      $('erows').innerHTML = a.map(x => {
+        const acts = [
+          `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editExpenseDate(${x.id},${JSON.stringify(x.created || '')})">Data</button>`,
+          x.status !== 'voided' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidExpense(${x.id})">Anular</button>` : ''
+        ].filter(Boolean).join(' ') || '-';
+        return `<tr class="${x.status === 'voided' ? 'voided' : ''}"><td>${x.created}</td><td>${x.description}</td><td>${x.source === 'funder' ? `Dívida (${x.funder_name || 'Financiador'})` : 'Caixa'}</td><td>${fmt(x.amount)}</td><td>${x.status === 'voided' ? 'Anulada' : 'Ativa'}</td><td>${acts}</td></tr>`;
+      }).join('');
+    }
+    async function editExpenseDate(id, current) {
+      const val = (current || '').slice(0, 10);
+      openDialog({
+        title: `Alterar data da Despesa #${id}`,
+        confirmText: 'Guardar data',
+        html: `<label class="field">Nova data<input id="dlgDate" type="date" value="${val}"></label>`,
+        onConfirm: async () => {
+          await api('/api/expenses/' + id + '/date', { method: 'PATCH', body: JSON.stringify({ date: $('dlgDate').value }) });
+          await load();
+        }
+      });
     }
     async function voidExpense(id) {
       openDialog({
