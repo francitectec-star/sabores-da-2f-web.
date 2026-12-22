@@ -286,11 +286,11 @@
         </div>
         <div class="box" style="overflow-x:auto">
           <h3 style="margin-top:0">Saldos individuais por financiador</h3>
-          <table><thead><tr><th>Financiador</th><th>Tipo</th><th>Capital</th><th>Juros</th><th>Dívida total</th><th>Taxa padrão</th></tr></thead><tbody id="funderRows"></tbody></table>
+          <table><thead><tr><th>Financiador</th><th>Tipo</th><th>Capital</th><th>Juros</th><th>Dívida total</th><th>Taxa padrão</th><th>Ação</th></tr></thead><tbody id="funderRows"></tbody></table>
         </div>
         <div class="box" style="overflow-x:auto">
           <h3 style="margin-top:0">Operações internas (rasto contabilístico)</h3>
-          <table><thead><tr><th>Data</th><th>Pagamento</th><th>Financiador</th><th>Operação</th><th>Δ Capital</th><th>Δ Juros</th><th>Juro %</th><th>Via</th><th>Obs.</th><th>Operador</th></tr></thead><tbody id="debtEntryRows"></tbody></table>
+          <table><thead><tr><th>Data</th><th>Pagamento</th><th>Financiador</th><th>Operação</th><th>Δ Capital</th><th>Δ Juros</th><th>Juro %</th><th>Via</th><th>Obs.</th><th>Operador</th><th>Ação</th></tr></thead><tbody id="debtEntryRows"></tbody></table>
         </div>
       </section>
 
@@ -661,9 +661,24 @@
       $('debtMetrics').innerHTML = `<div class="metric"><small>Dívida total</small><strong>${fmt(d.total_debt)}</strong></div><div class="metric"><small>Capital financiado</small><strong>${fmt(d.total_principal)}</strong></div><div class="metric"><small>Juros acumulados</small><strong>${fmt(d.total_interest)}</strong></div><div class="metric"><small>Credores ativos</small><strong>${d.funders.length}</strong></div><div class="metric"><small>Lançamentos</small><strong>${d.entries.length}</strong></div>`;
       const opts = d.funders.map(f => `<option value="${f.id}">${f.name} (${f.kind}) — Deve ${fmt((f.principal_balance || 0) + (f.interest_balance || 0))}</option>`).join('');
       for (const id of ['loanFunder', 'payFunder', 'sfunder', 'supfunder', 'efunder', 'obFunder']) { if ($(id)) $(id).innerHTML = opts; }
-      $('funderRows').innerHTML = d.funders.map(f => `<tr><td><b>${f.name}</b></td><td>${f.kind}</td><td>${fmt(f.principal_balance)}</td><td>${fmt(f.interest_balance)}</td><td><b>${fmt((f.principal_balance || 0) + (f.interest_balance || 0))}</b></td><td>${f.default_rate || 0}%</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sem financiadores cadastrados.</td></tr>';
+      $('funderRows').innerHTML = d.funders.map(f => `<tr><td><b>${f.name}</b></td><td>${f.kind}</td><td>${fmt(f.principal_balance)}</td><td>${fmt(f.interest_balance)}</td><td><b>${fmt((f.principal_balance || 0) + (f.interest_balance || 0))}</b></td><td>${f.default_rate || 0}%</td><td><button class="gray" style="padding:4px 8px;font-size:12px" onclick="editFunderRate(${f.id},${f.default_rate || 0})">Editar %</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Sem financiadores cadastrados.</td></tr>';
       const labels = { funding: 'Compra/Empréstimo', interest: 'Juro aplicado', payment: 'Pagamento/Abate', void: 'Estorno' };
-      $('debtEntryRows').innerHTML = d.entries.map(e => `<tr><td>${e.created}</td><td><b>${e.due_date || '-'}</b></td><td>${e.funder_name}</td><td>${labels[e.entry_type] || e.entry_type}</td><td>${fmt(e.principal_delta)}</td><td>${fmt(e.interest_delta)}</td><td>${e.rate_percent ? e.rate_percent + '%' : '-'}</td><td>${e.payment_method || '-'}</td><td>${e.note || '-'}</td><td>${e.user_name || '-'}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">Sem operações de dívida.</td></tr>';
+      $('debtEntryRows').innerHTML = d.entries.map(e => {
+        const act = e.entry_type === 'funding' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="editEntryRate(${e.id},${e.rate_percent || 0})">Corrigir %</button>` : '-';
+        return `<tr><td>${e.created}</td><td><b>${e.due_date || '-'}</b></td><td>${e.funder_name}</td><td>${labels[e.entry_type] || e.entry_type}</td><td>${fmt(e.principal_delta)}</td><td>${fmt(e.interest_delta)}</td><td>${e.rate_percent ? e.rate_percent + '%' : '-'}</td><td>${e.payment_method || '-'}</td><td>${e.note || '-'}</td><td>${e.user_name || '-'}</td><td>${act}</td></tr>`;
+      }).join('') || '<tr><td colspan="11" class="muted">Sem operações de dívida.</td></tr>';
+    }
+    async function editFunderRate(id, currentRate) {
+      const val = prompt('Nova taxa padrão (%) do financiador:', currentRate);
+      if (val === null) return;
+      try { await api('/api/funders/' + id, { method: 'PATCH', body: JSON.stringify({ default_rate: Number(val) }) }); await loadDebts(); }
+      catch (e) { alert(e.message); }
+    }
+    async function editEntryRate(entryId, currentRate) {
+      const val = prompt('Corrigir percentagem (%) deste lançamento:', currentRate);
+      if (val === null) return;
+      try { await api('/api/funders/entries/' + entryId + '/rate', { method: 'POST', body: JSON.stringify({ rate_percent: Number(val) }) }); await loadDebts(); await dash(); }
+      catch (e) { alert(e.message); }
     }
     async function createFunder() { try { await api('/api/funders', { method: 'POST', body: JSON.stringify({ name: $('fnName').value, kind: $('fnKind').value, phone: $('fnPhone').value, default_rate: +$('fnRate').value || 0 }) }); $('fnName').value = ''; $('fnPhone').value = ''; await loadDebts(); } catch (e) { alert(e.message); } }
     async function registerLoan() { try { await api('/api/funders/loan', { method: 'POST', body: JSON.stringify({ funder_id: +$('loanFunder').value, amount: +$('loanAmount').value, rate_percent: +$('loanRate').value || 0, due_date: $('loanDue').value, note: $('loanNote').value }) }); $('loanAmount').value = ''; $('loanNote').value = ''; await load(); } catch (e) { alert(e.message); } }
