@@ -735,12 +735,12 @@
       const isOwner = me.role === 'owner';
       $('moveRows').innerHTML = a.map(m => {
         const isVoid = m.status === 'voided';
-        const canEdit = isOwner && !isVoid && !['venda', 'consumo_receita'].includes(m.kind) && !m.kind.startsWith('estorno_');
+        const canEdit = isOwner && !isVoid && m.kind !== 'compra' && !['venda', 'consumo_receita'].includes(m.kind) && !m.kind.startsWith('estorno_');
         const origin = m.source === 'funder' ? `Dívida (${m.funder_name || 'Financiador'})` : 'Caixa';
         const actions = [
           isOwner ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMoveDate(${m.id},${JSON.stringify(m.created || '')})">Data</button>` : '',
           canEdit ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMove(${m.id},${Math.abs(m.qty)},${m.unit_cost || 0},${JSON.stringify(m.note || '')})">Editar</button>` : '',
-          canEdit ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>` : ''
+          canEdit ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>` : (isOwner && !isVoid && m.kind === 'compra' ? '<span class="muted" title="Protege o custo médio">Compra protegida</span>' : '')
         ].filter(Boolean).join(' ') || '-';
         return `<tr class="${isVoid ? 'voided' : ''}"><td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.packaging || '-'}</td><td>${m.kind}</td><td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${origin}</td><td>${isVoid ? '<span class="badge b-void">Anulado</span>' : '<span class="badge b-paid">Ativo</span>'}</td><td>${m.user_name || '-'}</td><td>${m.note || '-'}</td><td>${actions}</td></tr>`;
       }).join('') || '<tr><td colspan="11" class="muted">Sem movimentos.</td></tr>';
