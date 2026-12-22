@@ -832,7 +832,9 @@
       $('funderRows').innerHTML = d.funders.map(f => `<tr><td><b>${f.name}</b></td><td>${f.kind}</td><td>${fmt(f.principal_balance)}</td><td>${fmt(f.interest_balance)}</td><td><b>${fmt((f.principal_balance || 0) + (f.interest_balance || 0))}</b></td><td>${f.default_rate || 0}%</td><td><button class="gray" style="padding:4px 8px;font-size:12px" onclick="editFunderRate(${f.id},${f.default_rate || 0})">Editar %</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Sem financiadores cadastrados.</td></tr>';
       const labels = { funding: 'Compra/Empréstimo', interest: 'Juro aplicado', payment: 'Pagamento/Abate', void: 'Estorno' };
       $('debtEntryRows').innerHTML = d.entries.map(e => {
-        const act = e.entry_type === 'funding' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="editEntryRate(${e.id},${e.rate_percent || 0})">Corrigir %</button>` : '-';
+        const act = e.entry_type === 'funding' && e.ref_table === 'loan'
+          ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editLoanEntry(${e.id},${JSON.stringify(e.created)},${Number(e.principal_delta)||0},${Number(e.rate_percent)||0},${JSON.stringify(e.due_date||'')},${JSON.stringify(e.note||'')})">Editar</button> <button class="danger" style="padding:4px 8px;font-size:12px" onclick="deleteLoanEntry(${e.id})">Apagar</button>`
+          : (e.entry_type === 'funding' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="editEntryRate(${e.id},${e.rate_percent || 0})">Corrigir %</button>` : '-');
         return `<tr><td>${e.created}</td><td><b>${e.due_date || '-'}</b></td><td>${e.funder_name}</td><td>${labels[e.entry_type] || e.entry_type}</td><td>${fmt(e.principal_delta)}</td><td>${fmt(e.interest_delta)}</td><td>${e.rate_percent ? e.rate_percent + '%' : '-'}</td><td>${e.payment_method || '-'}</td><td>${e.note || '-'}</td><td>${e.user_name || '-'}</td><td>${act}</td></tr>`;
       }).join('') || '<tr><td colspan="11" class="muted">Sem operações de dívida.</td></tr>';
     }
@@ -846,6 +848,33 @@
           await loadDebts();
         }
       });
+    }
+    async function editLoanEntry(id, date, amount, rate, dueDate, note) {
+      const dateValue = String(date || '').slice(0, 10);
+      openDialog({
+        title: 'Editar registo de financiamento',
+        confirmText: 'Guardar alterações',
+        html: `<label class="field">Data do registo<input id="dlgLoanDate" type="date" value="${dateValue}"></label>
+          <label class="field">Valor financiado (MT)<input id="dlgLoanAmount" type="number" min="0.01" step="0.01" value="${amount}"></label>
+          <label class="field">Juros (%)<input id="dlgLoanRate" type="number" min="0" step="0.01" value="${rate}"></label>
+          <label class="field">Data prevista de pagamento<input id="dlgLoanDue" type="date" value="${String(dueDate || '').slice(0,10)}"></label>
+          <label class="field">Descrição / observação<input id="dlgLoanNote" value="${String(note || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></label>`,
+        onConfirm: async () => {
+          await api('/api/funders/entries/' + id, { method: 'PATCH', body: JSON.stringify({
+            date: $('dlgLoanDate').value, amount: Number($('dlgLoanAmount').value),
+            rate_percent: Number($('dlgLoanRate').value), due_date: $('dlgLoanDue').value,
+            note: $('dlgLoanNote').value
+          }) });
+          await load(); await loadDebts();
+        }
+      });
+    }
+    async function deleteLoanEntry(id) {
+      if (!confirm('Tem a certeza de que pretende apagar este registo de financiamento? O capital e os juros serão retirados do saldo do financiador.')) return;
+      try {
+        await api('/api/funders/entries/' + id, { method: 'DELETE' });
+        await load(); await loadDebts();
+      } catch (e) { alert(e.message); }
     }
     async function editEntryRate(entryId, currentRate) {
       openDialog({
