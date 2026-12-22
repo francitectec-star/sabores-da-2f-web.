@@ -70,6 +70,11 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     assert.equal(secondPurchase.status, 200, JSON.stringify(secondPurchase.data));
     assert.equal(secondPurchase.data.avg_cost, 35);
     assert.equal(db.prepare("SELECT SUM(unit_cost) n FROM moves WHERE product_id=? AND kind='compra'").get(costProduct.data.id).n, 140);
+    const badProductMove = await request("/api/stock", { method: "POST", body: { id: costProduct.data.id, kind: "inventado", qty: 3, unit_cost: 0, source: "cash" } });
+    assert.equal(badProductMove.status, 400);
+    assert.equal(db.prepare("SELECT stock FROM products WHERE id=?").get(costProduct.data.id).stock, 4);
+    const badSupplyMove = await request("/api/supplies/move", { method: "POST", body: { id: 1, kind: "inventado", qty: 1 } });
+    assert.equal(badSupplyMove.status, 400);
     const grouped = await request("/api/sales", { method: "POST", body: { items: [{ id: productId, qty: 1 }, { id: productId, qty: 2 }], payment: "cash" } });
     assert.equal(grouped.status, 200, JSON.stringify(grouped.data));
     assert.equal(grouped.data.total, 150);
