@@ -67,6 +67,13 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     const firstPurchase = await request("/api/stock", { method: "POST", body: { id: costProduct.data.id, kind: "compra", qty: 2, unit_cost: 100, source: "cash" } });
     assert.equal(firstPurchase.status, 200, JSON.stringify(firstPurchase.data));
     assert.equal(firstPurchase.data.avg_cost, 50);
+    const firstPurchaseMoveId = db.prepare("SELECT id FROM moves WHERE product_id=? AND kind='compra' ORDER BY id DESC LIMIT 1").get(costProduct.data.id).id;
+    const editPurchase = await request("/api/moves/" + firstPurchaseMoveId, { method: "PATCH", body: { qty: 9, unit_cost: 1 } });
+    assert.equal(editPurchase.status, 409);
+    const voidPurchase = await request("/api/moves/" + firstPurchaseMoveId + "/void", { method: "POST", body: { reason: "Teste" } });
+    assert.equal(voidPurchase.status, 409);
+    assert.equal(db.prepare("SELECT stock FROM products WHERE id=?").get(costProduct.data.id).stock, 2);
+    assert.equal(db.prepare("SELECT avg_cost FROM products WHERE id=?").get(costProduct.data.id).avg_cost, 50);
     const secondPurchase = await request("/api/stock", { method: "POST", body: { id: costProduct.data.id, kind: "compra", qty: 2, unit_cost: 40, source: "cash" } });
     assert.equal(secondPurchase.status, 200, JSON.stringify(secondPurchase.data));
     assert.equal(secondPurchase.data.avg_cost, 35);
