@@ -353,6 +353,23 @@ const sessionCleanup = setInterval(() => {
   try { db.prepare("DELETE FROM sessions WHERE expired<=?").run(Date.now()); } catch (_) {}
 }, 3600000);
 sessionCleanup.unref();
+// Bloqueia pedidos de escrita iniciados por origens externas no navegador.
+app.use((req, res, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  const fetchSite = String(req.get("sec-fetch-site") || "").toLowerCase();
+  if (fetchSite === "cross-site") return res.status(403).json({ error: "Pedido de origem externa bloqueado." });
+  const origin = req.get("origin");
+  if (origin) {
+    try {
+      if (new URL(origin).host !== req.get("host")) {
+        return res.status(403).json({ error: "Origem do pedido não autorizada." });
+      }
+    } catch (_) {
+      return res.status(403).json({ error: "Origem do pedido inválida." });
+    }
+  }
+  next();
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 const auth = (req, res, next) => req.session.u ? next() : res.status(401).json({ error: "Inicie sessão." });
@@ -505,16 +522,32 @@ app.get("/api/backup", auth, owner, (req, res) => {
 
 app.post("/api/restore", auth, owner, (req, res) => {
   const b = req.body;
-  if (!b || !Array.isArray(b.products) || !Array.isArray(b.sales)) {
-    return res.status(400).json({ error: "Ficheiro de backup inválido." });
+  const arrayFields = ["products", "sales", "items", "supplies", "product_recipes", "funders", "debt_entries", "obligations", "expenses", "moves", "sale_consumptions", "obligation_payments", "users"];
+  if (!b || typeof b !== "object" || Array.isArray(b) ||
+      !Array.isArray(b.products) || !Array.isArray(b.sales) ||
+      arrayFields.some((key) => b[key] !== undefined && !Array.isArray(b[key]))) {
+    return res.status(400).json({ error: "Ficheiro de backup inválido ou com estrutura incompatível." });
+  }
+  const requiredRows = [
+    ["products", ["id", "name", "category", "price"]],
+    ["sales", ["id", "total", "payment", "status", "created"]]
+  ];
+  for (const [key, fields] of requiredRows) {
+    if (b[key].some((row) => !row || typeof row !== "object" || fields.some((field) => row[field] === undefined || row[field] === null))) {
+      return res.status(400).json({ error: `Backup inválido: existem registos incompletos em ${key}.` });
+    }
+  }
+  if (JSON.stringify(b).length > 20 * 1024 * 1024) {
+    return res.status(413).json({ error: "Backup demasiado grande para restauro por esta interface." });
   }
 
   const safetyFile = path.join(
     BACKUP_DIR,
-    `pre-restore-${new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19)}.json`
+    `pre-restore-${maputoDateTimeKey().replace(/[ :]/g, "-")}.json`
   );
   fs.writeFileSync(safetyFile, JSON.stringify(buildBackupPayload(), null, 2));
 
+  try {
   db.transaction(() => {
     db.exec("DELETE FROM sale_consumptions; DELETE FROM obligation_payments; DELETE FROM items; DELETE FROM sales; DELETE FROM expenses; DELETE FROM moves; DELETE FROM product_recipes; DELETE FROM supplies; DELETE FROM products; DELETE FROM debt_entries; DELETE FROM funders; DELETE FROM obligations;");
     const insP = db.prepare("INSERT INTO products(id,name,category,packaging,price,cost,avg_cost,image,active,track,stock,minstock) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
@@ -547,9 +580,14 @@ app.post("/api/restore", auth, owner, (req, res) => {
       for (const u of b.users) insU.run(u.id,u.name,u.username,u.password,u.role,u.active ?? 1);
     }
   })();
-
+  const fkProblems = db.pragma("foreign_key_check");
+  if (fkProblems.length) throw new Error("Restauro bloqueado: foram detectadas referências inválidas entre registos.");
   db.pragma("wal_checkpoint(TRUNCATE)");
   res.json({ ok: true, safety_backup: path.basename(safetyFile) });
+  } catch (e) {
+    console.error("[RESTORE] Falha; transacção revertida:", e.message);
+    return res.status(400).json({ error: "Não foi possível restaurar este backup. A base de dados anterior foi preservada." });
+  }
 });
 
 app.get("/api/obligations", auth, owner, (req, res) => {
