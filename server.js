@@ -978,9 +978,21 @@ app.post("/api/sales/:id/settle", auth, (req, res) => {
   if (s.status !== "pending") return res.status(400).json({ error: "Este pedido não está pendente." });
   const allowed = ["cash", "mpesa", "emola", "card", "other"];
   const pay = allowed.includes(req.body.payment) ? req.body.payment : "cash";
-  const amount_paid = pay === "cash" ? Number(req.body.amount_paid) || s.total : s.total;
+  const amount_paid = pay === "cash"
+    ? (req.body.amount_paid === undefined || req.body.amount_paid === "" ? Number(s.total) : Number(req.body.amount_paid))
+    : Number(s.total);
+  if (!Number.isFinite(amount_paid) || amount_paid < Number(s.total)) {
+    return res.status(400).json({ error: "O pagamento recebido deve cobrir o total em dívida." });
+  }
   const change_amount = pay === "cash" ? Math.max(0, amount_paid - s.total) : 0;
-  db.prepare("UPDATE sales SET status='paid', payment=?, amount_paid=?, change_amount=?, paid_at=CURRENT_TIMESTAMP WHERE id=?").run(pay, amount_paid, change_amount, s.id);
+  try {
+    db.transaction(() => {
+      const current = db.prepare("SELECT status FROM sales WHERE id=?").get(s.id);
+      if (!current || current.status !== "pending") throw new Error("O pedido já foi liquidado.");
+      db.prepare("UPDATE sales SET status='paid', payment=?, amount_paid=?, change_amount=?, paid_at=CURRENT_TIMESTAMP WHERE id=?")
+        .run(pay, amount_paid, change_amount, s.id);
+    })();
+  } catch (e) { return res.status(409).json({ error: e.message }); }
   res.json({ ok: true, change_amount });
 });
 
@@ -1023,6 +1035,7 @@ app.post("/api/sales/:id/void", auth, owner, (req, res) => {
 app.get("/api/dashboard", auth, (req, res) => {
   const d = new Date().toISOString().slice(0, 10);
   const v = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) total, COALESCE(SUM(cogs_amount),0) cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))=date(?)").get(d);
+  const cashSales = db.prepare("SELECT COALESCE(SUM(total),0) n FROM sales WHERE status='paid' AND payment='cash' AND date(COALESCE(paid_at,created))=date(?)").get(d).n;
   const pend = db.prepare("SELECT COUNT(*) count, COALESCE(SUM(total),0) total FROM sales WHERE status='pending'").get();
   const isOwner = req.session.u.role === "owner";
   const expCash = isOwner ? db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE status='active' AND source='cash' AND date(created)=date(?)").get(d).n : 0;
@@ -1037,7 +1050,7 @@ app.get("/api/dashboard", auth, (req, res) => {
   res.json({
     ...v, pending_total: pend.total, pending_count: pend.count, expenses_cash: expCash,
     purchases_cash: purchasesCash, purchases_total: purchasesTotal, total_debt: debtSum,
-    cash_balance_day: v.total - expCash - purchasesCash, eggs_used_today: eggsUsedToday,
+    cash_balance_day: cashSales - expCash - purchasesCash, cash_sales_day: cashSales, eggs_used_today: eggsUsedToday,
     stock_drinks_total: stockDrinksTotal, low: [...lowProducts, ...lowSupplies]
   });
 });
