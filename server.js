@@ -1375,6 +1375,7 @@ app.patch("/api/moves/:id", auth, owner, (req, res) => {
   if (!m) return res.status(404).json({ error: "Movimento não encontrado." });
   if (m.status === "voided") return res.status(400).json({ error: "Movimento já anulado." });
   if (m.kind === "venda" || m.kind === "consumo_receita" || m.kind.startsWith("estorno_")) return res.status(400).json({ error: "Movimentos automáticos não podem ser editados aqui." });
+  if (m.kind === "compra") return res.status(409).json({ error: "Compras registadas são imutáveis para proteger o custo médio. Registe um movimento correctivo separado, com observação." });
 
   const newAbsQty = Number(req.body.qty);
   if (!newAbsQty || newAbsQty <= 0) return res.status(400).json({ error: "Quantidade inválida." });
@@ -1408,6 +1409,7 @@ app.post("/api/moves/:id/void", auth, owner, (req, res) => {
   if (!m) return res.status(404).json({ error: "Movimento não encontrado." });
   if (m.status === "voided") return res.status(400).json({ error: "Movimento já está anulado." });
   if (m.kind === "venda" || m.kind === "consumo_receita" || m.kind.startsWith("estorno_")) return res.status(400).json({ error: "Use 'Estornar' no Histórico para vendas." });
+  if (m.kind === "compra") return res.status(409).json({ error: "Compras registadas não podem ser anuladas directamente porque isso exige recalcular o custo médio histórico. Registe um movimento correctivo separado." });
   const reason = (req.body.reason || "Erro de lançamento").trim();
 
   try {
