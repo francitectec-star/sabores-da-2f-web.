@@ -448,10 +448,16 @@ function buildBackupPayload() {
   };
 }
 
+function maputoDateKey(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Maputo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
 function writeDailyBackup() {
-  const day = new Date().toISOString().slice(0, 10);
+  const day = maputoDateKey();
   const file = path.join(BACKUP_DIR, `sabores2f-${day}.json`);
-  if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(buildBackupPayload(), null, 2));
+  const temp = `${file}.tmp`;
+  const payload = JSON.stringify(buildBackupPayload(), null, 2);
+  fs.writeFileSync(temp, payload, { mode: 0o600 });
+  fs.renameSync(temp, file);
 }
 try { writeDailyBackup(); } catch (_) {}
 setInterval(() => { try { writeDailyBackup(); } catch (_) {} }, 6 * 60 * 60 * 1000);
@@ -560,48 +566,54 @@ app.post("/api/obligations", auth, owner, (req, res) => {
 });
 
 app.post("/api/obligations/:id/pay", auth, owner, (req, res) => {
-  const o = db.prepare("SELECT * FROM obligations WHERE id=?").get(req.params.id);
-  if (!o) return res.status(404).json({ error: "Obrigação não encontrada." });
-  const amount = Number(req.body.amount) > 0 ? Number(req.body.amount) : Number(o.amount);
-  const method = (req.body.payment_method || "cash").trim();
-
+  const id = Number(req.params.id);
+  const amount = Number(req.body.amount);
+  const method = ["cash", "mpesa", "emola", "bank", "card", "other"].includes(req.body.payment_method) ? req.body.payment_method : "cash";
+  if (!Number.isFinite(id) || id < 1 || !Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: "Indique um valor de pagamento válido." });
+  }
   try {
-    db.transaction(() => {
+    const result = db.transaction(() => {
+      const o = db.prepare("SELECT * FROM obligations WHERE id=?").get(id);
+      if (!o) throw new Error("Obrigação não encontrada.");
+      if (o.status === "paid") throw new Error("Esta obrigação já está totalmente paga.");
+      const paidBefore = Number(o.paid_amount) || 0;
+      const outstanding = Math.max(0, Number(o.amount) - paidBefore);
+      if (amount > outstanding + 0.001) throw new Error("O pagamento excede o saldo em falta.");
       if (o.source === "funder" && o.funder_id) {
         const f = db.prepare("SELECT * FROM funders WHERE id=? AND active=1").get(o.funder_id);
         if (!f) throw new Error("Financiador associado não encontrado.");
-        const totalDue = (f.principal_balance || 0) + (f.interest_balance || 0);
-        const payAmt = Math.min(amount, totalDue);
-        if (payAmt <= 0) throw new Error("Sem saldo devedor neste financiador.");
-        const payInterest = Math.min(f.interest_balance || 0, payAmt);
-        const payPrincipal = payAmt - payInterest;
+        const totalDue = (Number(f.principal_balance) || 0) + (Number(f.interest_balance) || 0);
+        if (amount > totalDue + 0.001) throw new Error("A dívida ao financiador é inferior ao valor deste pagamento.");
+        const payInterest = Math.min(Number(f.interest_balance) || 0, amount);
+        const payPrincipal = amount - payInterest;
         db.prepare("UPDATE funders SET interest_balance=interest_balance-?, principal_balance=principal_balance-? WHERE id=?")
           .run(payInterest, payPrincipal, f.id);
-        db.prepare(`
-          INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,due_date,payment_method,ref_table,ref_id,note,user_name)
-          VALUES(?,'payment',?,?,'',?, 'obligations',?,?,?)
-        `).run(f.id, -payPrincipal, -payInterest, method, o.id, `Pagamento: ${o.title}`, req.session.u.name);
+        db.prepare(`INSERT INTO debt_entries(funder_id,entry_type,principal_delta,interest_delta,due_date,payment_method,ref_table,ref_id,note,user_name)
+          VALUES(?,'payment',?,?,'',?,'obligations',?,?,?)`)
+          .run(f.id, -payPrincipal, -payInterest, method, o.id, `Pagamento: ${o.title}`, req.session.u.name);
       } else {
-        db.prepare("INSERT INTO expenses(description,amount,source,category,status) VALUES(?,?,'cash',?,'active')")
+        db.prepare("INSERT INTO expenses(description,amount,source,category,status,created) VALUES(?,?,'cash',?,'active',CURRENT_TIMESTAMP)")
           .run(`${o.category}: ${o.title}${o.beneficiary ? " (" + o.beneficiary + ")" : ""}`, Math.round(amount), o.category);
       }
-
-      if (o.frequency === "monthly") {
-        db.prepare("UPDATE obligations SET due_date=?, last_paid_at=CURRENT_TIMESTAMP, status='pending' WHERE id=?")
-          .run(addMonthsKeepDay(o.due_date, 1), o.id);
-      } else if (o.frequency === "weekly") {
-        db.prepare("UPDATE obligations SET due_date=?, last_paid_at=CURRENT_TIMESTAMP, status='pending' WHERE id=?")
-          .run(addDaysIso(o.due_date, 7), o.id);
+      db.prepare("INSERT INTO obligation_payments(obligation_id,amount,payment_method,user_name) VALUES(?,?,?,?)")
+        .run(o.id, amount, method, req.session.u.name);
+      const paidAfter = paidBefore + amount;
+      const fullyPaid = paidAfter >= Number(o.amount) - 0.001;
+      if (fullyPaid && o.frequency !== "once") {
+        const nextDue = o.frequency === "monthly" ? addMonthsKeepDay(o.due_date, 1) : addDaysIso(o.due_date, 7);
+        db.prepare("UPDATE obligations SET paid_amount=0,due_date=?,last_paid_at=CURRENT_TIMESTAMP,status='pending' WHERE id=?").run(nextDue, o.id);
       } else {
-        db.prepare("UPDATE obligations SET status='paid', last_paid_at=CURRENT_TIMESTAMP WHERE id=?").run(o.id);
+        db.prepare("UPDATE obligations SET paid_amount=?,last_paid_at=CURRENT_TIMESTAMP,status=? WHERE id=?")
+          .run(paidAfter, fullyPaid ? "paid" : "pending", o.id);
       }
+      return { paid_amount: fullyPaid && o.frequency !== "once" ? 0 : paidAfter, outstanding: fullyPaid ? 0 : Math.max(0, Number(o.amount)-paidAfter), fully_paid: fullyPaid };
     })();
-    res.json({ ok: true });
+    res.json({ ok: true, ...result });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
-
 app.delete("/api/obligations/:id", auth, owner, (req, res) => {
   db.prepare("DELETE FROM obligations WHERE id=?").run(req.params.id);
   res.json({ ok: true });
