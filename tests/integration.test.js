@@ -148,7 +148,10 @@ test("integração HTTP/SQLite: vendas, concorrência, estorno, obrigações e r
     debt = await request("/api/funders");
     fundingEntry = debt.data.entries.find((e) => e.id === fundingEntry.id);
     assert.equal(Number(fundingEntry.principal_delta), 1500);
-    assert.equal(Number(fundingEntry.interest_delta), 180);
+    assert.equal(Number(fundingEntry.interest_delta), 0);
+    const interestEntry = debt.data.entries.find((e) => e.funder_id === funder.data.id && e.entry_type === "interest" && e.ref_table === "loan");
+    assert.ok(interestEntry);
+    assert.equal(Number(interestEntry.interest_delta), 180);
     assert.equal(fundingEntry.due_date, "2027-02-22");
     assert.equal(fundingEntry.note, "Empréstimo corrigido");
     assert.equal(Number(debt.data.funders.find((f) => f.id === funder.data.id).principal_balance), 1500);
