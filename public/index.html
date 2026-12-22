@@ -10,22 +10,22 @@
     header{background:#111827;color:white;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:10px}
     header b{font-size:19px}header em{color:#f5d51c;font-style:normal}
     .layout{display:flex;min-height:calc(100vh - 55px)}
-    nav{background:#1f2937;width:235px;padding:12px;flex-shrink:0}
+    nav{background:#1f2937;width:240px;padding:12px;flex-shrink:0}
     nav button{display:block;width:100%;text-align:left;background:none;color:#e5e7eb;margin:3px 0;font-weight:500}
     nav button.sel{background:#b5121b;color:white}
     button{border:0;border-radius:8px;padding:10px 13px;background:#b5121b;color:white;font-weight:650;cursor:pointer}
     button.gray{background:#e5e7eb;color:#111827}
     button.ok{background:#059669}
     button.warn{background:#d97706}
-    main{padding:22px;max-width:1420px;width:100%;margin:auto}
+    main{padding:22px;max-width:1440px;width:100%;margin:auto}
     .page{display:none}.page.on{display:block}
     .box,.metric{background:white;border:1px solid #e5e7eb;border-radius:12px;padding:15px;margin:10px 0}
     .metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
-    .metric small{color:#6b7280}.metric strong{display:block;font-size:21px;margin-top:5px}
+    .metric small{color:#6b7280}.metric strong{display:block;font-size:20px;margin-top:5px}
     .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
     .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#4b5563;margin:6px 0}
     .field input,.field select,input,select{padding:10px;border:1px solid #d1d5db;border-radius:8px;background:white;font:inherit}
-    .field input,.field select{min-width:130px}
+    .field input,.field select{min-width:125px}
     .grid{display:grid;grid-template-columns:1.25fr .75fr;gap:12px}
     .catalog{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:520px;overflow:auto;margin-top:10px}
     .item{background:#fff;color:#111827;border:1px solid #d1d5db;text-align:left;padding:8px;display:flex;flex-direction:column;gap:6px}
@@ -80,6 +80,7 @@
       <button data-p="stock">Compras & Stock</button>
       <button data-p="catalog">Produtos e preços</button>
       <button data-p="reports">Relatórios</button>
+      <button class="owner" data-p="debts">Dívidas & Financiadores</button>
       <button class="owner" data-p="recipes">Receitas & Ficha</button>
       <button class="owner" data-p="expenses">Despesas</button>
       <button class="owner" data-p="users">Funcionários</button>
@@ -93,7 +94,7 @@
           <div class="metric"><small>Vendas recebidas</small><strong id="vtotal">0 MT</strong></div>
           <div class="metric"><small>Compras / Saídas hoje</small><strong id="buyTotal">0 MT</strong></div>
           <div class="metric"><small>Stock bebidas (un.)</small><strong id="stockDrinksTotal">0</strong></div>
-          <div class="metric"><small>Em aberto (Fiado)</small><strong id="ptotal">0 MT</strong></div>
+          <div class="metric owner"><small>Dívida acumulada</small><strong id="debtHomeTotal">0 MT</strong></div>
           <div class="metric owner"><small>Saldo caixa do dia</small><strong id="cashBal">0 MT</strong></div>
         </div>
         <div class="grid">
@@ -138,21 +139,13 @@
             <div id="paidFields">
               <label class="field">Pagamento
                 <select id="pay" onchange="toggleCash()">
-                  <option value="cash">Dinheiro</option>
-                  <option value="mpesa">M-Pesa</option>
-                  <option value="emola">e-Mola</option>
-                  <option value="card">Cartão / POS</option>
-                  <option value="other">Outro</option>
+                  <option value="cash">Dinheiro</option><option value="mpesa">M-Pesa</option>
+                  <option value="emola">e-Mola</option><option value="card">Cartão / POS</option><option value="other">Outro</option>
                 </select>
               </label>
               <div id="cashBox">
-                <label class="field">Valor entregue pelo cliente (MT)
-                  <input id="received" type="number" min="0" placeholder="Ex: 500" oninput="calcChange()">
-                </label>
-                <div id="changeOut" class="changeBox hide">
-                  <span id="changeLabel">Troco</span>
-                  <span id="changeVal">0 MT</span>
-                </div>
+                <label class="field">Valor entregue pelo cliente (MT)<input id="received" type="number" min="0" placeholder="Ex: 500" oninput="calcChange()"></label>
+                <div id="changeOut" class="changeBox hide"><span id="changeLabel">Troco</span><span id="changeVal">0 MT</span></div>
               </div>
             </div>
             <div id="creditFields" class="hide">
@@ -193,25 +186,21 @@
           <div class="row">
             <label class="field">Bebida existente<select id="sp"></select></label>
             <label class="field">Tipo
-              <select id="sk">
-                <option value="compra">Entrada / Compra</option>
-                <option value="perda">Perda / Quebra</option>
-                <option value="acerto">Acerto positivo</option>
-              </select>
+              <select id="sk"><option value="compra">Entrada / Compra</option><option value="perda">Perda / Quebra</option><option value="acerto">Acerto positivo</option></select>
             </label>
             <label class="field">Quantidade *<input id="sq" type="number" min="1"></label>
-            <label class="field">Valor da compra / saída (MT)<input id="scost" type="number" placeholder="0"></label>
+            <label class="field">Valor da compra (MT)<input id="scost" type="number" placeholder="0"></label>
             <label class="field">Origem do recurso
-              <select id="ssource"><option value="cash">Caixa</option><option value="owner">Proprietário</option></select>
+              <select id="ssource" onchange="toggleFunder('s')"><option value="cash">Caixa</option><option value="funder">Financiador (Dívida)</option></select>
             </label>
+            <label class="field hide" id="sfunderWrap">Financiador<select id="sfunder"></select></label>
+            <label class="field hide" id="srateWrap">Juro (%)<input id="srate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
             <label class="field">Observação<input id="sn"></label>
             <button onclick="moveStock()">Registar compra</button>
           </div>
           <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px dashed #d1d5db">
             <label class="field">Ou acrescentar / criar bebida na compra<input id="ndName" placeholder="Ex: Coca-Cola Zero"></label>
-            <label class="field">Família
-              <select id="ndCat"><option>Refresco</option><option>Água</option><option>Sumo</option></select>
-            </label>
+            <label class="field">Família<select id="ndCat"><option>Refresco</option><option>Água</option><option>Sumo</option></select></label>
             <label class="field">Embalagem
               <select id="ndPack">
                 <option>Garrafa de vidro</option><option>Garrafa plástica pequena</option><option>Lata</option>
@@ -228,19 +217,17 @@
           <div class="row">
             <label class="field">Insumo existente<select id="supSelect"></select></label>
             <label class="field">Ou novo insumo<input id="newSupInline" placeholder="Ex: Tomate"></label>
-            <label class="field">Unidade<input id="newSupUnitInline" value="un" style="min-width:75px"></label>
+            <label class="field">Unidade<input id="newSupUnitInline" value="un" style="min-width:70px"></label>
             <label class="field">Tipo
-              <select id="supKind">
-                <option value="compra">Entrada / Compra</option>
-                <option value="uso">Saída (Uso cozinha)</option>
-                <option value="perda">Perda / Estrago</option>
-              </select>
+              <select id="supKind"><option value="compra">Entrada / Compra</option><option value="uso">Saída (Uso cozinha)</option><option value="perda">Perda / Estrago</option></select>
             </label>
             <label class="field">Quantidade *<input id="supQty" type="number" step="0.5" min="0.5"></label>
-            <label class="field">Valor da compra / saída (MT)<input id="supCost" type="number" placeholder="0"></label>
+            <label class="field">Valor da compra (MT)<input id="supCost" type="number" placeholder="0"></label>
             <label class="field">Origem do recurso
-              <select id="supSource"><option value="cash">Caixa</option><option value="owner">Proprietário</option></select>
+              <select id="supSource" onchange="toggleFunder('sup')"><option value="cash">Caixa</option><option value="funder">Financiador (Dívida)</option></select>
             </label>
+            <label class="field hide" id="supfunderWrap">Financiador<select id="supfunder"></select></label>
+            <label class="field hide" id="suprateWrap">Juro (%)<input id="suprate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
             <button onclick="moveSupply()">Registar insumo</button>
           </div>
           <div id="supMsg" class="changeBox hide" style="margin-top:10px"></div>
@@ -250,12 +237,69 @@
           <h3 style="margin-top:0">3. Diário de Movimentos & Estornos</h3>
           <table>
             <thead>
-              <tr>
-                <th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th>
-                <th>Valor saída</th><th>Origem</th><th>Estado</th><th>Responsável</th><th>Obs.</th><th>Ações</th>
-              </tr>
+              <tr><th>Data / Hora</th><th>Item</th><th>Embalagem/Un.</th><th>Tipo</th><th>Qtd</th><th>Valor</th><th>Origem</th><th>Estado</th><th>Responsável</th><th>Obs.</th><th>Ações</th></tr>
             </thead>
             <tbody id="moveRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="debts" class="page owner">
+        <h1>Financiadores & Dívidas Acumuladas</h1>
+        <div class="metrics" id="debtMetrics"></div>
+
+        <div class="grid">
+          <div class="box">
+            <h3 style="margin-top:0">1. Cadastrar financiador (Banco / Pessoa / Sócio)</h3>
+            <div class="row">
+              <label class="field">Nome *<input id="fnName" placeholder="Ex: BCI / João / Sócio A"></label>
+              <label class="field">Tipo
+                <select id="fnKind"><option value="banco">Banco</option><option value="pessoa">Pessoa singular</option><option value="socio">Sócio</option></select>
+              </label>
+              <label class="field">Telefone<input id="fnPhone"></label>
+              <label class="field">Juro padrão (%)<input id="fnRate" type="number" step="0.5" min="0" value="0"></label>
+              <button class="ok" onclick="createFunder()">Guardar</button>
+            </div>
+          </div>
+
+          <div class="box">
+            <h3 style="margin-top:0">2. Registar empréstimo fora do caixa</h3>
+            <div class="row">
+              <label class="field">Financiador<select id="loanFunder"></select></label>
+              <label class="field">Valor (MT)<input id="loanAmount" type="number" min="1"></label>
+              <label class="field">Juro (%)<input id="loanRate" type="number" step="0.5" min="0" value="0"></label>
+              <label class="field">Motivo<input id="loanNote" placeholder="Ex: Reforço de capital"></label>
+              <button class="warn" onclick="registerLoan()">Lançar dívida</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="box">
+          <h3 style="margin-top:0">3. Abater / pagar dívida (reduz total e saldo individual)</h3>
+          <div class="row">
+            <label class="field">Financiador<select id="payFunder"></select></label>
+            <label class="field">Valor pago (MT)<input id="payAmount" type="number" min="1"></label>
+            <label class="field">Via
+              <select id="payMethod"><option value="cash">Caixa</option><option value="mpesa">M-Pesa</option><option value="emola">e-Mola</option><option value="bank">Transferência bancária</option></select>
+            </label>
+            <label class="field">Observação<input id="payNote" placeholder="Ex: Parcela 1/3"></label>
+            <button class="ok" onclick="payDebt()">Confirmar pagamento</button>
+          </div>
+        </div>
+
+        <div class="box" style="overflow-x:auto">
+          <h3 style="margin-top:0">Saldos individuais por financiador</h3>
+          <table>
+            <thead><tr><th>Financiador</th><th>Tipo</th><th>Capital</th><th>Juros</th><th>Dívida total</th><th>Taxa padrão</th></tr></thead>
+            <tbody id="funderRows"></tbody>
+          </table>
+        </div>
+
+        <div class="box" style="overflow-x:auto">
+          <h3 style="margin-top:0">Operações internas (rasto contabilístico)</h3>
+          <table>
+            <thead><tr><th>Data</th><th>Financiador</th><th>Operação</th><th>Δ Capital</th><th>Δ Juros</th><th>Juro %</th><th>Via</th><th>Obs.</th><th>Operador</th></tr></thead>
+            <tbody id="debtEntryRows"></tbody>
           </table>
         </div>
       </section>
@@ -294,12 +338,7 @@
         <h1>Relatórios Contabilísticos & Operacionais</h1>
         <div class="row">
           <label class="field">Período
-            <select id="repDays" onchange="loadReport()">
-              <option value="1">Hoje</option>
-              <option value="7">Últimos 7 dias</option>
-              <option value="30" selected>Últimos 30 dias</option>
-              <option value="90">Últimos 90 dias</option>
-            </select>
+            <select id="repDays" onchange="loadReport()"><option value="1">Hoje</option><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select>
           </label>
           <button class="gray" onclick="exportCsv()">Exportar resumo CSV</button>
         </div>
@@ -358,7 +397,9 @@
         <div class="box row">
           <label class="field">Descrição<input id="edesc"></label>
           <label class="field">Valor MT<input id="eamount" type="number"></label>
-          <label class="field">Origem<select id="esource"><option value="cash">Caixa</option><option value="owner">Proprietário</option></select></label>
+          <label class="field">Origem<select id="esource" onchange="toggleFunder('e')"><option value="cash">Caixa</option><option value="funder">Financiador (Dívida)</option></select></label>
+          <label class="field hide" id="efunderWrap">Financiador<select id="efunder"></select></label>
+          <label class="field hide" id="erateWrap">Juro (%)<input id="erate" type="number" step="0.5" min="0" value="0" style="min-width:80px"></label>
           <button onclick="expense()">Guardar</button>
         </div>
         <p id="emsg" class="muted"></p>
@@ -435,9 +476,16 @@
       $(b.dataset.p).classList.add('on');
       if (b.dataset.p === 'reports') loadReport();
       if (b.dataset.p === 'recipes' && me.role === 'owner') loadRecipes();
+      if (b.dataset.p === 'debts' && me.role === 'owner') loadDebts();
     });
     function toggleCredit() { const c = $('mode').value === 'credit'; $('paidFields').classList.toggle('hide', c); $('creditFields').classList.toggle('hide', !c); }
     function toggleCash() { $('cashBox').classList.toggle('hide', $('pay').value !== 'cash'); calcChange(); }
+    function toggleFunder(prefix) {
+      const srcId = prefix === 's' ? 'ssource' : (prefix === 'sup' ? 'supSource' : 'esource');
+      const show = $(srcId).value === 'funder';
+      $(prefix + 'funderWrap').classList.toggle('hide', !show);
+      $(prefix + 'rateWrap').classList.toggle('hide', !show);
+    }
     function calcChange() {
       const rec = Number($('received').value), box = $('changeOut');
       if (!rec || cartTotal <= 0) return box.classList.add('hide');
@@ -455,7 +503,7 @@
       $('sp').innerHTML = drinks.map(p => `<option value="${p.id}">${p.name} (Stock: ${p.stock})</option>`).join('');
       $('supSelect').innerHTML = supplies.map(s => `<option value="${s.id}">${s.name} (${s.stock} ${s.unit})</option>`).join('');
       await dash(); await history(); await loadMoves();
-      if (me.role === 'owner') { await expenses(); await users(); await loadRecipes(); }
+      if (me.role === 'owner') { await expenses(); await users(); await loadRecipes(); await loadDebts(); }
     }
     function renderHomeStock() {
       const drinks = products.filter(p => isDrinkCat(p.category) || p.track);
@@ -521,9 +569,11 @@
       $('vtotal').textContent = fmt(d.total);
       $('buyTotal').textContent = fmt(d.purchases_total);
       $('stockDrinksTotal').textContent = d.stock_drinks_total;
-      $('ptotal').textContent = fmt(d.pending_total);
       $('eggtotal').textContent = d.eggs_used_today || 0;
-      if (me.role === 'owner') $('cashBal').textContent = fmt(d.cash_balance_day);
+      if (me.role === 'owner') {
+        $('debtHomeTotal').textContent = fmt(d.total_debt);
+        $('cashBal').textContent = fmt(d.cash_balance_day);
+      }
       $('alerts').innerHTML = (d.low || []).map(x => `${x.name}: ${x.stock}${x.unit ? ' ' + x.unit : ''} (mín. ${x.minstock})`).join('<br>') || 'Sem alertas de stock.';
     }
     async function history() {
@@ -541,32 +591,36 @@
     }
     async function moveStock() {
       try {
+        const src = $('ssource').value;
         const body = {
           id: $('ndName').value.trim() ? '__new__' : +$('sp').value,
           kind: $('sk').value, qty: +$('sq').value, unit_cost: +$('scost').value || 0,
-          source: $('ssource').value, note: $('sn').value,
+          source: src, funder_id: src === 'funder' ? +$('sfunder').value : null,
+          interest_rate: src === 'funder' ? +$('srate').value || 0 : 0, note: $('sn').value,
           new_name: $('ndName').value.trim(), new_category: $('ndCat').value,
           new_packaging: $('ndPack').value, new_price: +$('ndPrice').value || 0
         };
         const r = await api('/api/stock', { method: 'POST', body: JSON.stringify(body) });
         $('smsg').classList.remove('hide');
-        $('smsg').innerHTML = `<span>Compra/saída: <b>${r.name}</b></span><span>Saída: ${fmt(r.cost_total)} · Stock: ${r.new_stock} · CMP: ${fmt(r.avg_cost)}</span>`;
+        $('smsg').innerHTML = `<span>Compra/saída: <b>${r.name}</b></span><span>Valor: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
         $('sq').value = ''; $('scost').value = ''; $('sn').value = ''; $('ndName').value = ''; $('ndPrice').value = '';
         await load();
       } catch (e) { $('smsg').classList.remove('hide'); $('smsg').textContent = e.message; }
     }
     async function moveSupply() {
       try {
+        const src = $('supSource').value;
         const newName = $('newSupInline').value.trim();
         const body = {
           id: newName ? '__new__' : +$('supSelect').value,
           new_name: newName, new_unit: $('newSupUnitInline').value.trim() || 'un',
-          kind: $('supKind').value, qty: +$('supQty').value,
-          unit_cost: +$('supCost').value || 0, source: $('supSource').value
+          kind: $('supKind').value, qty: +$('supQty').value, unit_cost: +$('supCost').value || 0,
+          source: src, funder_id: src === 'funder' ? +$('supfunder').value : null,
+          interest_rate: src === 'funder' ? +$('suprate').value || 0 : 0
         };
         const r = await api('/api/supplies/move', { method: 'POST', body: JSON.stringify(body) });
         $('supMsg').classList.remove('hide');
-        $('supMsg').innerHTML = `<span>Insumo: <b>${r.name}</b></span><span>Saída: ${fmt(r.cost_total)} · Stock: ${r.new_stock} · CMP: ${fmt(r.avg_cost)}</span>`;
+        $('supMsg').innerHTML = `<span>Insumo: <b>${r.name}</b></span><span>Valor: ${fmt(r.cost_total)} · Stock: ${r.new_stock}</span>`;
         $('supQty').value = ''; $('supCost').value = ''; $('newSupInline').value = '';
         await load();
       } catch (e) { $('supMsg').classList.remove('hide'); $('supMsg').textContent = e.message; }
@@ -577,37 +631,73 @@
       $('moveRows').innerHTML = a.map(m => {
         const isVoid = m.status === 'voided';
         const canEdit = isOwner && !isVoid && !['venda', 'consumo_receita'].includes(m.kind) && !m.kind.startsWith('estorno_');
+        const origin = m.source === 'funder' ? `Dívida (${m.funder_name || 'Financiador'})` : 'Caixa';
         const actions = canEdit
-          ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMove(${m.id},${Math.abs(m.qty)},${m.unit_cost || 0},'${m.source || 'cash'}',${JSON.stringify(m.note || '')})">Editar</button>
+          ? `<button class="gray" style="padding:4px 8px;font-size:12px" onclick="editMove(${m.id},${Math.abs(m.qty)},${m.unit_cost || 0},${JSON.stringify(m.note || '')})">Editar</button>
              <button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidMove(${m.id})">Anular</button>`
           : '-';
         return `<tr class="${isVoid ? 'voided' : ''}">
           <td>${m.created}</td><td>${m.item_name || '-'}</td><td>${m.packaging || '-'}</td><td>${m.kind}</td>
-          <td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${m.source === 'owner' ? 'Proprietário' : 'Caixa'}</td>
+          <td>${m.qty}</td><td>${m.unit_cost ? fmt(m.unit_cost) : '-'}</td><td>${origin}</td>
           <td>${isVoid ? '<span class="badge b-void">Anulado</span>' : '<span class="badge b-paid">Ativo</span>'}</td>
           <td>${m.user_name || '-'}</td><td>${m.note || '-'}</td><td>${actions}</td>
         </tr>`;
       }).join('') || '<tr><td colspan="11" class="muted">Sem movimentos.</td></tr>';
     }
-    async function editMove(id, qtyAtual, costAtual, sourceAtual, noteAtual) {
+    async function editMove(id, qtyAtual, costAtual, noteAtual) {
       const qty = Number(prompt('Nova quantidade:', qtyAtual));
       if (!qty || qty <= 0) return;
-      const costInput = prompt('Novo valor da compra/saída (MT):', costAtual);
+      const costInput = prompt('Novo valor da compra (MT):', costAtual);
       if (costInput === null) return;
-      const source = prompt('Origem (cash ou owner):', sourceAtual) || sourceAtual;
       const note = prompt('Observação:', noteAtual);
       if (note === null) return;
-      try {
-        await api('/api/moves/' + id, { method: 'PATCH', body: JSON.stringify({ qty, unit_cost: Number(costInput) || 0, source, note }) });
-        await load();
-      } catch (e) { alert(e.message); }
+      try { await api('/api/moves/' + id, { method: 'PATCH', body: JSON.stringify({ qty, unit_cost: Number(costInput) || 0, note }) }); await load(); } catch (e) { alert(e.message); }
     }
     async function voidMove(id) {
-      const reason = prompt('Motivo da anulação (ex: erro de digitação):', 'Erro de lançamento');
+      const reason = prompt('Motivo da anulação:', 'Erro de lançamento');
       if (reason === null) return;
+      try { await api('/api/moves/' + id + '/void', { method: 'POST', body: JSON.stringify({ reason }) }); await load(); } catch (e) { alert(e.message); }
+    }
+    async function loadDebts() {
+      const d = await api('/api/funders');
+      $('debtMetrics').innerHTML = `
+        <div class="metric"><small>Dívida total</small><strong>${fmt(d.total_debt)}</strong></div>
+        <div class="metric"><small>Capital financiado</small><strong>${fmt(d.total_principal)}</strong></div>
+        <div class="metric"><small>Juros acumulados</small><strong>${fmt(d.total_interest)}</strong></div>
+        <div class="metric"><small>Credores ativos</small><strong>${d.funders.length}</strong></div>
+        <div class="metric"><small>Lançamentos</small><strong>${d.entries.length}</strong></div>
+      `;
+      const opts = d.funders.map(f => `<option value="${f.id}">${f.name} (${f.kind}) — Deve ${fmt((f.principal_balance || 0) + (f.interest_balance || 0))}</option>`).join('');
+      for (const id of ['loanFunder', 'payFunder', 'sfunder', 'supfunder', 'efunder']) {
+        if ($(id)) $(id).innerHTML = opts;
+      }
+      $('funderRows').innerHTML = d.funders.map(f => {
+        const total = (f.principal_balance || 0) + (f.interest_balance || 0);
+        return `<tr><td><b>${f.name}</b></td><td>${f.kind}</td><td>${fmt(f.principal_balance)}</td><td>${fmt(f.interest_balance)}</td><td><b>${fmt(total)}</b></td><td>${f.default_rate || 0}%</td></tr>`;
+      }).join('') || '<tr><td colspan="6" class="muted">Sem financiadores cadastrados.</td></tr>';
+      const labels = { funding: 'Compra/Empréstimo', interest: 'Juro aplicado', payment: 'Pagamento/Abate', void: 'Estorno' };
+      $('debtEntryRows').innerHTML = d.entries.map(e => `<tr>
+        <td>${e.created}</td><td>${e.funder_name}</td><td>${labels[e.entry_type] || e.entry_type}</td>
+        <td>${fmt(e.principal_delta)}</td><td>${fmt(e.interest_delta)}</td><td>${e.rate_percent ? e.rate_percent + '%' : '-'}</td>
+        <td>${e.payment_method || '-'}</td><td>${e.note || '-'}</td><td>${e.user_name || '-'}</td>
+      </tr>`).join('') || '<tr><td colspan="9" class="muted">Sem operações de dívida.</td></tr>';
+    }
+    async function createFunder() {
       try {
-        await api('/api/moves/' + id + '/void', { method: 'POST', body: JSON.stringify({ reason }) });
-        await load();
+        await api('/api/funders', { method: 'POST', body: JSON.stringify({ name: $('fnName').value, kind: $('fnKind').value, phone: $('fnPhone').value, default_rate: +$('fnRate').value || 0 }) });
+        $('fnName').value = ''; $('fnPhone').value = ''; await loadDebts();
+      } catch (e) { alert(e.message); }
+    }
+    async function registerLoan() {
+      try {
+        await api('/api/funders/loan', { method: 'POST', body: JSON.stringify({ funder_id: +$('loanFunder').value, amount: +$('loanAmount').value, rate_percent: +$('loanRate').value || 0, note: $('loanNote').value }) });
+        $('loanAmount').value = ''; $('loanNote').value = ''; await load();
+      } catch (e) { alert(e.message); }
+    }
+    async function payDebt() {
+      try {
+        await api('/api/funders/pay', { method: 'POST', body: JSON.stringify({ funder_id: +$('payFunder').value, amount: +$('payAmount').value, payment_method: $('payMethod').value, note: $('payNote').value }) });
+        $('payAmount').value = ''; $('payNote').value = ''; await load();
       } catch (e) { alert(e.message); }
     }
     function renderProducts() {
@@ -663,7 +753,7 @@
       lastReport = r;
       $('repMetrics').innerHTML = `
         <div class="metric"><small>Receita</small><strong>${fmt(r.revenue)}</strong></div>
-        <div class="metric"><small>Compras (Caixa / Sócios)</small><strong>${fmt(r.purchases_cash)} / ${fmt(r.purchases_owner)}</strong></div>
+        <div class="metric"><small>Compras (Caixa / Dívida)</small><strong>${fmt(r.purchases_cash)} / ${fmt(r.purchases_funder)}</strong></div>
         <div class="metric"><small>CMV Receitas</small><strong>${fmt(r.recipe_cogs)}</strong></div>
         <div class="metric"><small>Despesas</small><strong>${fmt(r.expenses_total)}</strong></div>
         <div class="metric"><small>Resultado estimado</small><strong>${fmt(r.estimated_net_profit)}</strong></div>
@@ -676,16 +766,18 @@
       const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `relatorio-sabores2f-${$('repDays').value}d.csv`; a.click();
     }
-    async function expense() { await api('/api/expenses', { method: 'POST', body: JSON.stringify({ description: $('edesc').value, amount: +$('eamount').value, source: $('esource').value }) }); $('emsg').textContent = 'Despesa registada'; $('edesc').value = ''; $('eamount').value = ''; await load(); }
+    async function expense() {
+      try {
+        const src = $('esource').value;
+        await api('/api/expenses', { method: 'POST', body: JSON.stringify({ description: $('edesc').value, amount: +$('eamount').value, source: src, funder_id: src === 'funder' ? +$('efunder').value : null, interest_rate: src === 'funder' ? +$('erate').value || 0 : 0 }) });
+        $('emsg').textContent = 'Despesa registada'; $('edesc').value = ''; $('eamount').value = ''; await load();
+      } catch (e) { $('emsg').textContent = e.message; }
+    }
     async function expenses() {
       const a = await api('/api/expenses');
-      $('erows').innerHTML = a.map(x => `<tr class="${x.status === 'voided' ? 'voided' : ''}"><td>${x.created}</td><td>${x.description}</td><td>${x.source === 'cash' ? 'Caixa' : 'Proprietário'}</td><td>${fmt(x.amount)}</td><td>${x.status === 'voided' ? 'Anulada' : 'Ativa'}</td><td>${x.status !== 'voided' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidExpense(${x.id})">Anular</button>` : '-'}</td></tr>`).join('');
+      $('erows').innerHTML = a.map(x => `<tr class="${x.status === 'voided' ? 'voided' : ''}"><td>${x.created}</td><td>${x.description}</td><td>${x.source === 'funder' ? `Dívida (${x.funder_name || 'Financiador'})` : 'Caixa'}</td><td>${fmt(x.amount)}</td><td>${x.status === 'voided' ? 'Anulada' : 'Ativa'}</td><td>${x.status !== 'voided' ? `<button class="warn" style="padding:4px 8px;font-size:12px" onclick="voidExpense(${x.id})">Anular</button>` : '-'}</td></tr>`).join('');
     }
-    async function voidExpense(id) {
-      if (!confirm('Anular esta despesa?')) return;
-      await api('/api/expenses/' + id + '/void', { method: 'POST' });
-      await load();
-    }
+    async function voidExpense(id) { if (!confirm('Anular esta despesa?')) return; await api('/api/expenses/' + id + '/void', { method: 'POST' }); await load(); }
     async function addUser() { await api('/api/users', { method: 'POST', body: JSON.stringify({ name: $('un').value, username: $('uu').value, password: $('up').value }) }); $('umsg').textContent = 'Conta criada'; await users(); }
     async function users() { const a = await api('/api/users'); $('ulist').innerHTML = '<table><tr><th>Nome</th><th>Utilizador</th><th>Perfil</th><th>Estado</th></tr>' + a.map(x => `<tr><td>${x.name}</td><td>${x.username}</td><td>${x.role}</td><td>${x.active ? 'Activo' : 'Inactivo'}</td></tr>`).join('') + '</table>'; }
     async function downloadBackup() { const r = await fetch('/api/backup'); const blob = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `sabores2f-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); $('bkMsg').textContent = 'Backup descarregado.'; }
