@@ -456,6 +456,13 @@ function buildBackupPayload() {
 function maputoDateKey(date = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Maputo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
+function maputoDateTimeKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Maputo", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+  }).formatToParts(date).reduce((out, part) => (out[part.type] = part.value, out), {});
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
 function writeDailyBackup() {
   const day = maputoDateKey();
   const file = path.join(BACKUP_DIR, `sabores2f-${day}.json`);
@@ -1185,11 +1192,12 @@ app.post("/api/expenses/:id/void", auth, owner, (req, res) => {
 app.post("/api/stock", auth, (req, res) => {
   const b = req.body;
   const kind = b.kind || "compra";
-  const newName = (b.new_name || "").trim();
+  if (!["compra", "perda", "acerto"].includes(kind)) return res.status(400).json({ error: "Tipo de movimento de bebida inválido." });
+  const newName = String(b.new_name || "").trim();
   const newPack = (b.new_packaging || "").trim();
   const newPrice = Number(b.new_price) || 0;
   const cat = ["Refresco", "Água", "Sumo"].includes(b.new_category) ? b.new_category : "Refresco";
-  const createdAt = normalizeDateInput(b.date) || new Date().toISOString().replace("T", " ").slice(0, 19);
+  const createdAt = normalizeDateInput(b.date) || maputoDateTimeKey();
 
   try {
     const out = db.transaction(() => {
@@ -1211,7 +1219,7 @@ app.post("/api/stock", auth, (req, res) => {
       }
 
       const qty = Number(b.qty);
-      if (!p || !Number.isInteger(qty) || qty < 1) throw new Error("Dados inválidos");
+      if (!p || !Number.isSafeInteger(qty) || qty < 1) throw new Error("Quantidade de bebida inválida.");
       const delta = kind === "perda" ? -qty : qty;
       if (p.stock + delta < 0) throw new Error("Stock não pode ficar negativo");
 
@@ -1249,8 +1257,9 @@ app.get("/api/supplies", auth, (req, res) => res.json(db.prepare("SELECT * FROM 
 app.post("/api/supplies/move", auth, (req, res) => {
   const b = req.body;
   const kind = b.kind || "compra";
-  const newSupName = (b.new_name || "").trim();
-  const createdAt = normalizeDateInput(b.date) || new Date().toISOString().replace("T", " ").slice(0, 19);
+  if (!["compra", "uso", "perda"].includes(kind)) return res.status(400).json({ error: "Tipo de movimento de insumo inválido." });
+  const newSupName = String(b.new_name || "").trim();
+  const createdAt = normalizeDateInput(b.date) || maputoDateTimeKey();
 
   try {
     const out = db.transaction(() => {
@@ -1270,7 +1279,7 @@ app.post("/api/supplies/move", auth, (req, res) => {
       }
 
       const qty = Number(b.qty);
-      if (!s || !qty || qty <= 0) throw new Error("Dados de insumo inválidos.");
+      if (!s || !Number.isFinite(qty) || qty <= 0 || qty > 1000000) throw new Error("Quantidade de insumo inválida.");
       const delta = kind === "uso" || kind === "perda" ? -qty : qty;
       if (s.stock + delta < 0) throw new Error("Stock do insumo não pode ficar negativo.");
 
