@@ -365,11 +365,13 @@ function normalizeDateInput(val) {
   return null;
 }
 
-function calcWeightedAvg(prevStock, prevAvg, addedQty, addedCost) {
-  if (addedQty <= 0 || addedCost <= 0) return prevAvg || 0;
+function calcWeightedAverageFromTotalCost(prevStock, prevAvg, addedQty, purchaseTotalCost) {
+  const qty = Number(addedQty);
+  const totalCost = Number(purchaseTotalCost);
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(totalCost) || totalCost < 0) throw new Error("Quantidade e custo total da compra inválidos.");
   const safePrevStock = Math.max(0, Number(prevStock) || 0);
   const safePrevAvg = Math.max(0, Number(prevAvg) || 0);
-  return (safePrevStock * safePrevAvg + addedCost) / (safePrevStock + addedQty);
+  return ((safePrevStock * safePrevAvg) + totalCost) / (safePrevStock + qty);
 }
 
 function addDaysIso(dateStr, days) {
@@ -1077,7 +1079,7 @@ app.post("/api/sales/:id/void", auth, owner, (req, res) => {
 });
 
 app.get("/api/dashboard", auth, (req, res) => {
-  const d = new Date().toISOString().slice(0, 10);
+  const d = maputoDateKey();
   const v = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) total, COALESCE(SUM(cogs_amount),0) cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))=date(?)").get(d);
   const cashSales = db.prepare("SELECT COALESCE(SUM(total),0) n FROM sales WHERE status='paid' AND payment='cash' AND date(COALESCE(paid_at,created))=date(?)").get(d).n;
   const pend = db.prepare("SELECT COUNT(*) count, COALESCE(SUM(total),0) total FROM sales WHERE status='pending'").get();
@@ -1101,35 +1103,34 @@ app.get("/api/dashboard", auth, (req, res) => {
 
 app.get("/api/reports/cogs", auth, (req, res) => {
   const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
-  const sinceExpr = `-${days} days`;
-  const salesSum = db.prepare("SELECT COALESCE(SUM(total),0) revenue, COALESCE(SUM(cogs_amount),0) recipe_cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))>=date('now',?)").get(sinceExpr);
+  const sinceDate = addDaysIso(maputoDateKey(), -(days - 1));
+  const salesSum = db.prepare("SELECT COALESCE(SUM(total),0) revenue, COALESCE(SUM(cogs_amount),0) recipe_cogs FROM sales WHERE status='paid' AND date(COALESCE(paid_at,created))>=date(?)").get(sinceDate);
   const sharedPurchases = db.prepare(`
     SELECT s.id, s.name, s.unit, COALESCE(SUM(m.unit_cost),0) spent
     FROM moves m JOIN supplies s ON s.id=m.supply_id
-    WHERE m.status='active' AND m.kind='compra' AND s.shared_pool=1 AND date(m.created)>=date('now',?)
+    WHERE m.status='active' AND m.kind='compra' AND s.shared_pool=1 AND date(m.created)>=date(?)
     GROUP BY s.id
-  `).all(sinceExpr);
+  `).all(sinceDate);
   const totalSharedSpent = sharedPurchases.reduce((a, r) => a + r.spent, 0);
-  const purchasesCash = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND source='cash' AND date(created)>=date('now',?)").get(sinceExpr).n;
-  const purchasesFunder = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND source='funder' AND date(created)>=date('now',?)").get(sinceExpr).n;
-  const expensesSum = db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE status='active' AND date(created)>=date('now',?)").get(sinceExpr).n;
+  const purchasesCash = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND source='cash' AND date(created)>=date(?)").get(sinceDate).n;
+  const purchasesFunder = db.prepare("SELECT COALESCE(SUM(unit_cost),0) n FROM moves WHERE status='active' AND kind='compra' AND source='funder' AND date(created)>=date(?)").get(sinceDate).n;
+  const expensesSum = db.prepare("SELECT COALESCE(SUM(amount),0) n FROM expenses WHERE status='active' AND date(created)>=date(?)").get(sinceDate).n;
   const byCategory = db.prepare(`
     SELECT p.category, COALESCE(SUM(i.qty),0) units, COALESCE(SUM(i.total),0) revenue
     FROM items i JOIN sales s ON s.id=i.sale_id JOIN products p ON p.id=i.product_id
-    WHERE s.status='paid' AND date(COALESCE(s.paid_at,s.created))>=date('now',?)
+    WHERE s.status='paid' AND date(COALESCE(s.paid_at,s.created))>=date(?)
     GROUP BY p.category ORDER BY revenue DESC
-  `).all(sinceExpr);
-
+  `).all(sinceDate);
   const allocatedCategories = byCategory.map((c) => {
     const share = salesSum.revenue > 0 ? c.revenue / salesSum.revenue : 0;
-    const allocatedShared = totalSharedSpent * share;
-    return { ...c, share, allocated_shared: allocatedShared, estimated_margin: c.revenue - allocatedShared };
+    const allocatedRecipeCogs = salesSum.recipe_cogs * share;
+    return { ...c, share, allocated_recipe_cogs: allocatedRecipeCogs, estimated_margin: c.revenue - allocatedRecipeCogs };
   });
-
   res.json({
-    days, revenue: salesSum.revenue, recipe_cogs: salesSum.recipe_cogs, purchases_cash: purchasesCash,
-    purchases_funder: purchasesFunder, shared_purchases_total: totalSharedSpent, expenses_total: expensesSum,
-    estimated_net_profit: salesSum.revenue - salesSum.recipe_cogs - totalSharedSpent - expensesSum,
+    days, since_date: sinceDate, revenue: salesSum.revenue, recipe_cogs: salesSum.recipe_cogs,
+    purchases_cash: purchasesCash, purchases_funder: purchasesFunder,
+    shared_purchases_total: totalSharedSpent, expenses_total: expensesSum,
+    estimated_net_profit: salesSum.revenue - salesSum.recipe_cogs - expensesSum,
     categories: allocatedCategories
   });
 });
@@ -1214,14 +1215,15 @@ app.post("/api/stock", auth, (req, res) => {
       const delta = kind === "perda" ? -qty : qty;
       if (p.stock + delta < 0) throw new Error("Stock não pode ficar negativo");
 
-      const costTotal = kind === "compra" ? Number(b.unit_cost) || 0 : 0;
+      const costTotal = kind === "compra" ? Number(b.unit_cost) : 0;
+      if (kind === "compra" && (!Number.isFinite(costTotal) || costTotal < 0)) throw new Error("Indique um custo total de compra válido.");
       const source = b.source === "funder" ? "funder" : "cash";
       const funder_id = source === "funder" && kind === "compra" ? Number(b.funder_id) || null : null;
       const interest_rate = source === "funder" && kind === "compra" ? Math.max(0, Number(b.interest_rate) || 0) : 0;
       const due_date = source === "funder" && kind === "compra" ? (b.due_date || "").trim() : "";
       if (source === "funder" && kind === "compra" && !funder_id) throw new Error("Selecione o financiador para compra fora do caixa.");
 
-      const newAvg = kind === "compra" ? calcWeightedAvg(p.stock, p.avg_cost || p.cost || 0, qty, costTotal) : (p.avg_cost || 0);
+      const newAvg = kind === "compra" ? calcWeightedAverageFromTotalCost(p.stock, p.avg_cost || p.cost || 0, qty, costTotal) : (p.avg_cost || 0);
 
       db.prepare("UPDATE products SET track=1, stock=stock+?, avg_cost=? WHERE id=?").run(delta, newAvg, p.id);
       const mv = db.prepare("INSERT INTO moves(product_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,user_name,created) VALUES(?,?,?,?,?,?,?,?,'active',?,?)")
@@ -1272,14 +1274,15 @@ app.post("/api/supplies/move", auth, (req, res) => {
       const delta = kind === "uso" || kind === "perda" ? -qty : qty;
       if (s.stock + delta < 0) throw new Error("Stock do insumo não pode ficar negativo.");
 
-      const costTotal = kind === "compra" ? Number(b.unit_cost) || 0 : 0;
+      const costTotal = kind === "compra" ? Number(b.unit_cost) : 0;
+      if (kind === "compra" && (!Number.isFinite(costTotal) || costTotal < 0)) throw new Error("Indique um custo total de compra válido.");
       const source = b.source === "funder" ? "funder" : "cash";
       const funder_id = source === "funder" && kind === "compra" ? Number(b.funder_id) || null : null;
       const interest_rate = source === "funder" && kind === "compra" ? Math.max(0, Number(b.interest_rate) || 0) : 0;
       const due_date = source === "funder" && kind === "compra" ? (b.due_date || "").trim() : "";
       if (source === "funder" && kind === "compra" && !funder_id) throw new Error("Selecione o financiador para compra fora do caixa.");
 
-      const newAvg = kind === "compra" ? calcWeightedAvg(s.stock, s.avg_cost || 0, qty, costTotal) : (s.avg_cost || 0);
+      const newAvg = kind === "compra" ? calcWeightedAverageFromTotalCost(s.stock, s.avg_cost || 0, qty, costTotal) : (s.avg_cost || 0);
 
       db.prepare("UPDATE supplies SET stock=stock+?, avg_cost=? WHERE id=?").run(delta, newAvg, s.id);
       const mv = db.prepare("INSERT INTO moves(supply_id,kind,qty,unit_cost,source,funder_id,interest_rate,note,status,user_name,created) VALUES(?,?,?,?,?,?,?,?,'active',?,?)")
