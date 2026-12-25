@@ -625,8 +625,8 @@ app.post("/api/obligations", auth, owner, (req, res) => {
   const funding_rate = source === "funder" ? Math.max(0, Number(req.body.funding_rate) || 0) : 0;
   const beneficiary = (req.body.beneficiary || "").trim();
   const notes = (req.body.notes || "").trim();
-  if (!title || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(due_date)) {
-    return res.status(400).json({ error: "Indique descrição, valor e data de vencimento válida (AAAA-MM-DD)." });
+  if (!title || amount <= 0 || (frequency !== "once" && !/^\d{4}-\d{2}-\d{2}$/.test(due_date))) {
+    return res.status(400).json({ error: frequency === "once" ? "Indique descrição e valor válidos." : "Indique descrição, valor e data de vencimento válida (AAAA-MM-DD)." });
   }
   const r = db.prepare(`
     INSERT INTO obligations(title,category,amount,frequency,due_date,source,funder_id,funding_rate,beneficiary,status,notes)
@@ -683,7 +683,7 @@ app.get("/api/reminders", auth, (req, res) => {
   const isOwner = req.session.u.role === "owner";
 
   const obligations = isOwner
-    ? db.prepare("SELECT id,title,category,amount,due_date,frequency,beneficiary FROM obligations WHERE status='pending' AND due_date<=? ORDER BY due_date ASC").all(in7)
+    ? db.prepare("SELECT id,title,category,amount,due_date,frequency,beneficiary FROM obligations WHERE status='pending' AND due_date!='' AND due_date<=? ORDER BY due_date ASC").all(in7)
     : [];
   const loanReminders = isOwner
     ? db.prepare(`
