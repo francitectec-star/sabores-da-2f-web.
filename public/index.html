@@ -246,7 +246,7 @@
             <label class="field">Descrição *<input id="obTitle" placeholder="Ex: Renda do espaço / Energia EDM"></label>
             <label class="field">Categoria<select id="obCat"><option>Salários</option><option>Renda</option><option>Água</option><option>Energia</option><option>Financiamento</option><option>Outros</option></select></label>
             <label class="field">Valor (MT) *<input id="obAmount" type="number" min="1"></label>
-            <label class="field">Periodicidade<select id="obFreq" onchange="toggleObFrequency()"><option value="monthly">Mensal</option><option value="weekly">Semanal</option><option value="once">Pontual</option></select></label>
+            <label class="field">Periodicidade<select id="obFreq" onchange="toggleObFrequency()"><option value="monthly">Mensal</option><option value="weekly">Semanal</option><option value="once">Pagamento pontual (já efectuado)</option></select></label>
             <label class="field" id="obDueWrap">Vencimento *<input id="obDue" type="date"></label>
             <label class="field">Beneficiário<input id="obBenef" placeholder="Ex: Funcionário / Senhorio"></label>
             <label class="field">Origem<select id="obSource" onchange="toggleObFunder()"><option value="cash">Caixa</option><option value="funder">Financiador</option></select></label>
@@ -555,7 +555,7 @@
     function clearDrinkForm() { $('sq').value = ''; $('scost').value = ''; $('sn').value = ''; $('ndName').value = ''; $('ndPrice').value = ''; $('ssource').value = 'cash'; toggleFunder('s'); $('smsg').classList.add('hide'); }
     function clearSupplyForm() { $('supQty').value = ''; $('supCost').value = ''; $('newSupInline').value = ''; $('supSource').value = 'cash'; toggleFunder('sup'); $('supMsg').classList.add('hide'); }
     function clearObligationForm() { $('obTitle').value = ''; $('obAmount').value = ''; $('obBenef').value = ''; $('obSource').value = 'cash'; $('obRate').value = '0'; $('obFreq').value = 'monthly'; toggleObFrequency(); toggleObFunder(); }
-    function toggleObFrequency() { const once = $('obFreq').value === 'once'; $('obDueWrap').classList.toggle('hide', once); $('obDue').required = !once; }
+    function toggleObFrequency() { const once = $('obFreq').value === 'once'; $('obDueWrap').classList.remove('hide'); $('obDueWrap').firstChild.textContent = once ? 'Data do pagamento *' : 'Vencimento *'; $('obDue').required = true; }
     function clearFunderForm() { $('fnName').value = ''; $('fnPhone').value = ''; $('fnRate').value = '0'; }
     function clearLoanForm() { $('loanAmount').value = ''; $('loanRate').value = '0'; $('loanNote').value = ''; }
     function clearPayDebtForm() { $('payAmount').value = ''; $('payNote').value = ''; }
@@ -805,7 +805,24 @@
     async function createObligation() {
       try {
         const src = $('obSource').value;
-        await api('/api/obligations', { method: 'POST', body: JSON.stringify({ title: $('obTitle').value, category: $('obCat').value, amount: +$('obAmount').value, frequency: $('obFreq').value, due_date: $('obFreq').value === 'once' ? '' : $('obDue').value, beneficiary: $('obBenef').value, source: src, funder_id: src === 'funder' ? +$('obFunder').value : null, funding_rate: src === 'funder' ? (+$('obRate').value || 0) : 0 }) });
+        const frequency = $('obFreq').value;
+        if (frequency === 'once') {
+          await api('/api/expenses', { method: 'POST', body: JSON.stringify({
+            description: $('obTitle').value.trim() + ($('obBenef').value.trim() ? ' · Beneficiário: ' + $('obBenef').value.trim() : ''),
+            amount: Number($('obAmount').value), date: $('obDue').value,
+            category: $('obCat').value, source: src,
+            funder_id: src === 'funder' ? Number($('obFunder').value) : null,
+            interest_rate: src === 'funder' ? (Number($('obRate').value) || 0) : 0
+          }) });
+          alert('Pagamento pontual registado como despesa paga. Não ficou pendente nem foi criada obrigação.');
+        } else {
+          await api('/api/obligations', { method: 'POST', body: JSON.stringify({
+            title: $('obTitle').value, category: $('obCat').value, amount: Number($('obAmount').value),
+            frequency, due_date: $('obDue').value, beneficiary: $('obBenef').value, source: src,
+            funder_id: src === 'funder' ? Number($('obFunder').value) : null,
+            funding_rate: src === 'funder' ? (Number($('obRate').value) || 0) : 0
+          }) });
+        }
         clearObligationForm(); await load();
       } catch (e) { alert(e.message); }
     }
